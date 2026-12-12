@@ -1,0 +1,552 @@
+{
+  "entities": {
+    "UserAccount": {
+      "title": "UserAccount",
+      "description": "Private viewer account document isolated per authenticated user UID.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "photoURL": { "type": "string", "maxLength": 500 },
+        "preferredLanguage": { "type": "string", "maxLength": 40 },
+        "subtitleLanguage": { "type": "string", "maxLength": 40 },
+        "autoplayNextEpisode": { "type": "boolean" },
+        "autoplayPreviews": { "type": "boolean" },
+        "emailNotifications": { "type": "boolean" },
+        "pushNotifications": { "type": "boolean" },
+        "playbackQualityPreference": { "type": "string", "enum": ["auto", "360p", "480p", "720p", "1080p", "1440p", "4K"] },
+        "searchHistory": { "type": "array", "description": "Bounded recent search terms (max 20)." },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "email", "preferredLanguage", "autoplayNextEpisode", "createdAt", "updatedAt"]
+    },
+    "ViewerProfile": {
+      "title": "ViewerProfile",
+      "description": "Sub-profile under a viewer account (Main, Additional, or Kids profile).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "avatarColor": { "type": "string", "maxLength": 32 },
+        "avatarInitials": { "type": "string", "minLength": 1, "maxLength": 4 },
+        "avatarUrl": { "type": "string", "maxLength": 500 },
+        "isKids": { "type": "boolean" },
+        "isMain": { "type": "boolean" },
+        "maxCertification": { "type": "string", "enum": ["U", "U/A 7+", "U/A 13+", "U/A 16+", "A"] },
+        "preferredLanguage": { "type": "string", "maxLength": 40 },
+        "pinHash": { "type": "string", "maxLength": 128 },
+        "autoplayNext": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "userId", "name", "isKids", "isMain", "maxCertification", "preferredLanguage", "createdAt", "updatedAt"]
+    },
+    "Movie": {
+      "title": "Movie",
+      "description": "Published movie or feature content managed by MATINIXX STUDIO (Viewer read-only).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "maxLength": 180 },
+        "slug": { "type": "string", "maxLength": 180 },
+        "description": { "type": "string", "maxLength": 2000 },
+        "shortDescription": { "type": "string", "maxLength": 320 },
+        "type": { "type": "string", "enum": ["movie", "short_film", "documentary", "music_video", "special"] },
+        "status": { "type": "string", "enum": ["draft", "uploading", "processing", "ready", "published", "unpublished", "archived", "failed"] },
+        "processingStatus": { "type": "string", "enum": ["draft", "uploading", "processing", "ready", "failed"] },
+        "posterUrl": { "type": "string", "maxLength": 500 },
+        "thumbnailUrl": { "type": "string", "maxLength": 500 },
+        "bannerUrl": { "type": "string", "maxLength": 500 },
+        "releaseYear": { "type": "integer" },
+        "runtime": { "type": "integer" },
+        "certification": { "type": "string", "enum": ["U", "U/A 7+", "U/A 13+", "U/A 16+", "A"] },
+        "featured": { "type": "boolean" },
+        "trending": { "type": "boolean" },
+        "isPremium": { "type": "boolean" }
+      },
+      "required": ["id", "title", "slug", "type", "status"]
+    },
+    "Series": {
+      "title": "Series",
+      "description": "Published web series or TV show managed by MATINIXX STUDIO (Viewer read-only).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "maxLength": 180 },
+        "slug": { "type": "string", "maxLength": 180 },
+        "description": { "type": "string", "maxLength": 2000 },
+        "type": { "type": "string", "enum": ["web_series", "tv_show", "documentary"] },
+        "status": { "type": "string", "enum": ["draft", "uploading", "processing", "ready", "published", "unpublished", "archived", "failed"] },
+        "totalSeasons": { "type": "integer" },
+        "releaseYear": { "type": "integer" },
+        "certification": { "type": "string", "enum": ["U", "U/A 7+", "U/A 13+", "U/A 16+", "A"] },
+        "featured": { "type": "boolean" },
+        "trending": { "type": "boolean" },
+        "isPremium": { "type": "boolean" }
+      },
+      "required": ["id", "title", "slug", "type", "status"]
+    },
+    "Season": {
+      "title": "Season",
+      "description": "Series season document managed by MATINIXX STUDIO (Viewer read-only).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "seriesId": { "type": "string", "maxLength": 128 },
+        "seasonNumber": { "type": "integer" },
+        "title": { "type": "string", "maxLength": 160 },
+        "status": { "type": "string", "enum": ["draft", "uploading", "processing", "ready", "published", "unpublished", "archived", "failed"] }
+      },
+      "required": ["id", "seriesId", "seasonNumber", "status"]
+    },
+    "Episode": {
+      "title": "Episode",
+      "description": "Episode document managed by MATINIXX STUDIO (Viewer read-only).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "seriesId": { "type": "string", "maxLength": 128 },
+        "seasonId": { "type": "string", "maxLength": 128 },
+        "episodeNumber": { "type": "integer" },
+        "title": { "type": "string", "maxLength": 180 },
+        "runtime": { "type": "integer" },
+        "processingStatus": { "type": "string", "enum": ["draft", "uploading", "processing", "ready", "failed"] },
+        "status": { "type": "string", "enum": ["draft", "uploading", "processing", "ready", "published", "unpublished", "archived", "failed"] }
+      },
+      "required": ["id", "seriesId", "seasonId", "episodeNumber", "status"]
+    },
+    "Category": {
+      "title": "Category",
+      "description": "Curated OTT category managed by MATINIXX STUDIO.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 80 },
+        "slug": { "type": "string", "maxLength": 80 },
+        "order": { "type": "integer" },
+        "status": { "type": "string", "enum": ["draft", "published", "unpublished", "archived"] }
+      },
+      "required": ["id", "name", "slug", "status"]
+    },
+    "Genre": {
+      "title": "Genre",
+      "description": "Catalogue genre taxonomy managed by MATINIXX STUDIO.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 60 },
+        "slug": { "type": "string", "maxLength": 60 },
+        "order": { "type": "integer" },
+        "status": { "type": "string", "enum": ["draft", "published", "unpublished", "archived"] }
+      },
+      "required": ["id", "name", "slug", "status"]
+    },
+    "Language": {
+      "title": "Language",
+      "description": "Supported regional and global languages managed by MATINIXX STUDIO.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "code": { "type": "string", "maxLength": 16 },
+        "name": { "type": "string", "maxLength": 60 },
+        "nativeName": { "type": "string", "maxLength": 60 },
+        "status": { "type": "string", "enum": ["draft", "published", "unpublished", "archived"] }
+      },
+      "required": ["id", "code", "name", "status"]
+    },
+    "HeroBanner": {
+      "title": "HeroBanner",
+      "description": "Configurable hero banner published from MATINIXX STUDIO.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "contentId": { "type": "string", "maxLength": 128 },
+        "contentType": { "type": "string", "maxLength": 32 },
+        "priority": { "type": "integer" },
+        "status": { "type": "string", "enum": ["draft", "published", "unpublished", "archived"] }
+      },
+      "required": ["id", "contentId", "status"]
+    },
+    "LiveChannel": {
+      "title": "LiveChannel",
+      "description": "Published Live TV HLS channel managed by MATINIXX STUDIO.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 120 },
+        "category": { "type": "string", "maxLength": 60 },
+        "status": { "type": "string", "enum": ["draft", "published", "unpublished", "archived"] }
+      },
+      "required": ["id", "name", "category", "status"]
+    },
+    "WatchlistItem": {
+      "title": "WatchlistItem",
+      "description": "Per-profile saved My List entry.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "profileId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "contentId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "contentType": { "type": "string", "enum": ["movie", "web_series", "tv_show", "documentary", "short_film", "special"] },
+        "title": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "addedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "userId", "profileId", "contentId", "contentType", "title", "addedAt"]
+    },
+    "ContinueWatchingItem": {
+      "title": "ContinueWatchingItem",
+      "description": "Per-profile synced playback progress entry.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "profileId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "contentId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "videoId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "seasonId": { "type": "string", "maxLength": 128 },
+        "episodeId": { "type": "string", "maxLength": 128 },
+        "contentType": { "type": "string", "maxLength": 32 },
+        "positionSeconds": { "type": "number" },
+        "durationSeconds": { "type": "number" },
+        "completionPercent": { "type": "number" },
+        "lastWatchedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "userId", "profileId", "contentId", "videoId", "contentType", "positionSeconds", "durationSeconds", "completionPercent", "lastWatchedAt"]
+    },
+    "WatchHistoryItem": {
+      "title": "WatchHistoryItem",
+      "description": "Per-profile viewing history record.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "profileId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "contentId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "contentType": { "type": "string", "maxLength": 32 },
+        "watchedSeconds": { "type": "number" },
+        "completed": { "type": "boolean" },
+        "watchedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "userId", "profileId", "contentId", "title", "contentType", "watchedSeconds", "completed", "watchedAt"]
+    },
+    "Rating": {
+      "title": "Rating",
+      "description": "Viewer like/dislike feedback per content item.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "profileId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "contentId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "sentiment": { "type": "string", "enum": ["like", "dislike"] },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "userId", "profileId", "contentId", "sentiment", "updatedAt"]
+    },
+    "Review": {
+      "title": "Review",
+      "description": "Viewer review record.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "contentId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "score": { "type": "integer" },
+        "body": { "type": "string", "minLength": 1, "maxLength": 1000 },
+        "status": { "type": "string", "enum": ["published", "hidden"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "userId", "authorName", "contentId", "score", "body", "status", "createdAt", "updatedAt"]
+    },
+    "NotificationItem": {
+      "title": "NotificationItem",
+      "description": "User notification record for releases, episodes, and platform announcements.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "type": { "type": "string", "enum": ["new_release", "new_episode", "new_season", "recently_added", "announcement", "recommendation"] },
+        "title": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "message": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "contentId": { "type": "string", "maxLength": 128 },
+        "isRead": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "userId", "type", "title", "message", "isRead", "createdAt"]
+    },
+    "Subscription": {
+      "title": "Subscription",
+      "description": "Backend-managed membership entitlement (strictly read-only to client SDK).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "tier": { "type": "string", "enum": ["free", "basic", "standard", "premium"] },
+        "status": { "type": "string", "enum": ["active", "canceled", "expired", "past_due"] },
+        "maxResolution": { "type": "string", "enum": ["480p", "720p", "1080p", "4K"] },
+        "simultaneousStreams": { "type": "integer" }
+      },
+      "required": ["id", "userId", "tier", "status"]
+    },
+    "PlaybackSession": {
+      "title": "PlaybackSession",
+      "description": "Active playback session record for stream concurrency tracking.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "profileId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "contentId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "quality": { "type": "string", "maxLength": 24 },
+        "startedAt": { "type": "string", "format": "date-time" },
+        "lastHeartbeatAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "userId", "profileId", "contentId", "quality", "startedAt", "lastHeartbeatAt"]
+    },
+    "Device": {
+      "title": "Device",
+      "description": "Registered viewer playback device under a user account.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "deviceName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "platform": { "type": "string", "enum": ["web", "android", "ios", "smart_tv", "tablet"] },
+        "userAgentSummary": { "type": "string", "maxLength": 160 },
+        "revoked": { "type": "boolean" },
+        "lastActiveAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "userId", "deviceName", "platform", "revoked", "lastActiveAt", "createdAt"]
+    },
+    "AppSettings": {
+      "title": "AppSettings",
+      "description": "Published viewer configuration managed by MATINIXX STUDIO.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "guestBrowsingEnabled": { "type": "boolean" },
+        "maintenanceMode": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["published", "draft"] }
+      },
+      "required": ["id", "status"]
+    },
+    "ContentCollection": {
+      "title": "ContentCollection",
+      "description": "Curated editorial rails and collections managed by MATINIXX STUDIO.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "maxLength": 140 },
+        "slug": { "type": "string", "maxLength": 140 },
+        "order": { "type": "integer" },
+        "status": { "type": "string", "enum": ["draft", "published", "unpublished", "archived"] }
+      },
+      "required": ["id", "title", "slug", "status"]
+    },
+    "Person": {
+      "title": "Person",
+      "description": "Cast and crew person directory managed by MATINIXX STUDIO.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 120 },
+        "slug": { "type": "string", "maxLength": 120 },
+        "status": { "type": "string", "enum": ["draft", "published", "unpublished", "archived"] }
+      },
+      "required": ["id", "name", "slug", "status"]
+    },
+    "PaymentTransaction": {
+      "title": "PaymentTransaction",
+      "description": "Server-managed payment transaction ledger (strictly read-only to owner).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "subscriptionId": { "type": "string", "maxLength": 128 },
+        "amountMinor": { "type": "integer" },
+        "currency": { "type": "string", "maxLength": 10 },
+        "status": { "type": "string", "enum": ["pending", "succeeded", "failed", "refunded"] }
+      },
+      "required": ["id", "userId", "subscriptionId", "status"]
+    },
+    "StudioRole": {
+      "title": "StudioRole",
+      "description": "Trusted server-assigned Studio RBAC record (viewer cannot write or escalate).",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "role": { "type": "string", "enum": ["studio_admin", "studio_editor", "studio_uploader"] },
+        "active": { "type": "boolean" }
+      },
+      "required": ["uid", "role", "active"]
+    },
+    "VideoAsset": {
+      "title": "VideoAsset",
+      "description": "Bunny Stream video library metadata, upload state, encoding progress, and playback reference managed by MATINIXX STUDIO.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "bunnyVideoId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "libraryId": { "type": "string", "maxLength": 64 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "uploadStatus": { "type": "string", "enum": ["initialized", "uploading", "uploaded", "failed"] },
+        "processingStatus": { "type": "string", "enum": ["pending", "uploading", "processing", "ready", "failed"] },
+        "encodeProgress": { "type": "number" },
+        "durationSeconds": { "type": "number" },
+        "availableResolutions": { "type": "array", "description": "Bounded encoded renditions list (max 12)." },
+        "hlsPath": { "type": "string", "maxLength": 250 },
+        "thumbnailUrl": { "type": "string", "maxLength": 1000 },
+        "linkedContentId": { "type": "string", "maxLength": 128 },
+        "linkedContentType": { "type": "string", "enum": ["movie", "episode", "trailer"] },
+        "updatedBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "bunnyVideoId", "libraryId", "title", "uploadStatus", "processingStatus", "encodeProgress", "durationSeconds", "hlsPath", "createdAt", "updatedAt"]
+    },
+    "GlobalAdSettings": {
+      "title": "GlobalAdSettings",
+      "description": "Global default automatic video ad insertion rules (Admin-only).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "enabled": { "type": "boolean" },
+        "default_interval_seconds": { "type": "integer" },
+        "first_break_seconds": { "type": "integer" },
+        "minimum_gap_seconds": { "type": "integer" },
+        "maximum_breaks": { "type": "integer" },
+        "maximum_ads_per_break": { "type": "integer" },
+        "maximum_ad_duration_seconds": { "type": "integer" },
+        "default_placement_mode": { "type": "string", "enum": ["automatic", "custom", "hybrid"] },
+        "updated_by": { "type": "string", "maxLength": 128 },
+        "updated_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "enabled", "default_interval_seconds", "first_break_seconds", "minimum_gap_seconds", "maximum_breaks", "maximum_ads_per_break", "maximum_ad_duration_seconds", "default_placement_mode", "updated_by", "updated_at"]
+    },
+    "ContentAdSettings": {
+      "title": "ContentAdSettings",
+      "description": "Per-video ad placement mode and override settings (Admin & Content Manager).",
+      "type": "object",
+      "properties": {
+        "content_id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "placement_mode": { "type": "string", "enum": ["automatic", "custom", "hybrid"] },
+        "automatic_ads_enabled": { "type": "boolean" },
+        "custom_ads_enabled": { "type": "boolean" },
+        "custom_interval_seconds": { "type": "integer" },
+        "minimum_gap_seconds": { "type": "integer" },
+        "maximum_breaks": { "type": "integer" },
+        "settings_version": { "type": "integer" },
+        "updated_by": { "type": "string", "maxLength": 128 },
+        "updated_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["content_id", "placement_mode", "automatic_ads_enabled", "custom_ads_enabled", "settings_version", "updated_by", "updated_at"]
+    },
+    "VideoAdBreak": {
+      "title": "VideoAdBreak",
+      "description": "Custom manual video ad break marker on a movie or episode timeline.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "content_id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "timestamp_seconds": { "type": "integer" },
+        "placement_type": { "type": "string", "enum": ["pre_roll", "mid_roll", "post_roll"] },
+        "break_source": { "type": "string", "enum": ["automatic", "custom"] },
+        "maximum_ads": { "type": "integer" },
+        "maximum_duration_seconds": { "type": "integer" },
+        "enabled": { "type": "boolean" },
+        "priority": { "type": "integer" },
+        "allowed_categories": { "type": "array", "description": "Bounded allowed advertiser categories (max 20)." },
+        "created_by": { "type": "string", "maxLength": 128 },
+        "created_at": { "type": "string", "format": "date-time" },
+        "updated_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "content_id", "timestamp_seconds", "placement_type", "break_source", "maximum_ads", "maximum_duration_seconds", "enabled", "priority", "created_by", "created_at", "updated_at"]
+    },
+    "AdCampaignAssignment": {
+      "title": "AdCampaignAssignment",
+      "description": "Priority-ordered campaign assignment linked to a video ad break.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ad_break_id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "campaign_id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "priority": { "type": "integer" },
+        "status": { "type": "string", "enum": ["active", "paused", "archived"] }
+      },
+      "required": ["id", "ad_break_id", "campaign_id", "priority", "status"]
+    },
+    "AdDeliveryEvent": {
+      "title": "AdDeliveryEvent",
+      "description": "Immutable server-verified ad break request, fill, impression, completion, skip, and error telemetry.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "user_id": { "type": "string", "maxLength": 128 },
+        "content_id": { "type": "string", "maxLength": 128 },
+        "playback_session_id": { "type": "string", "maxLength": 128 },
+        "ad_break_id": { "type": "string", "maxLength": 128 },
+        "campaign_id": { "type": "string", "maxLength": 128 },
+        "event_type": { "type": "string", "enum": ["request", "filled", "unfilled", "impression", "complete", "skip", "click", "error", "frequency_capped"] },
+        "server_timestamp": { "type": "string", "format": "date-time" },
+        "verification_status": { "type": "string", "enum": ["verified", "unfilled", "rejected", "error"] }
+      },
+      "required": ["id", "content_id", "playback_session_id", "ad_break_id", "event_type", "server_timestamp", "verification_status"]
+    },
+    "AdScheduleVersion": {
+      "title": "AdScheduleVersion",
+      "description": "Immutable published ad break schedule snapshot pinned by active playback sessions.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "content_id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "schedule_version": { "type": "integer" },
+        "schedule_snapshot": { "type": "object" },
+        "published_by": { "type": "string", "maxLength": 128 },
+        "published_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "content_id", "schedule_version", "schedule_snapshot", "published_by", "published_at"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": { "schema": { "$ref": "#/entities/UserAccount" }, "description": "1. Private user account and preferences." },
+    "/users/{userId}/profiles/{profileId}": { "schema": { "$ref": "#/entities/ViewerProfile" }, "description": "2. Viewer profiles under account." },
+    "/movies/{movieId}": { "schema": { "$ref": "#/entities/Movie" }, "description": "3. Published movie catalogue from MATINIXX STUDIO." },
+    "/series/{seriesId}": { "schema": { "$ref": "#/entities/Series" }, "description": "4. Published web series & TV shows from MATINIXX STUDIO." },
+    "/seasons/{seasonId}": { "schema": { "$ref": "#/entities/Season" }, "description": "5. Published series seasons from MATINIXX STUDIO." },
+    "/episodes/{episodeId}": { "schema": { "$ref": "#/entities/Episode" }, "description": "6. Published series episodes from MATINIXX STUDIO." },
+    "/categories/{categoryId}": { "schema": { "$ref": "#/entities/Category" }, "description": "7. Published content categories from MATINIXX STUDIO." },
+    "/genres/{genreId}": { "schema": { "$ref": "#/entities/Genre" }, "description": "8. Published genres from MATINIXX STUDIO." },
+    "/languages/{languageId}": { "schema": { "$ref": "#/entities/Language" }, "description": "9. Published languages from MATINIXX STUDIO." },
+    "/banners/{bannerId}": { "schema": { "$ref": "#/entities/HeroBanner" }, "description": "10. Published hero banners from MATINIXX STUDIO." },
+    "/liveChannels/{channelId}": { "schema": { "$ref": "#/entities/LiveChannel" }, "description": "11. Published Live TV HLS channels from MATINIXX STUDIO." },
+    "/users/{userId}/watchHistory/{entryId}": { "schema": { "$ref": "#/entities/WatchHistoryItem" }, "description": "12. Viewing history per profile." },
+    "/users/{userId}/continueWatching/{entryId}": { "schema": { "$ref": "#/entities/ContinueWatchingItem" }, "description": "13. Synced playback resume progress." },
+    "/users/{userId}/watchlists/{itemId}": { "schema": { "$ref": "#/entities/WatchlistItem" }, "description": "14. Profile watchlist items." },
+    "/users/{userId}/ratings/{ratingId}": { "schema": { "$ref": "#/entities/Rating" }, "description": "15. Viewer like/dislike feedback." },
+    "/reviews/{reviewId}": { "schema": { "$ref": "#/entities/Review" }, "description": "16. Public viewer reviews." },
+    "/users/{userId}/notifications/{notificationId}": { "schema": { "$ref": "#/entities/NotificationItem" }, "description": "17. Viewer notification center." },
+    "/users/{userId}/subscriptions/{subscriptionId}": { "schema": { "$ref": "#/entities/Subscription" }, "description": "18. Server-managed subscription entitlements (client read-only)." },
+    "/users/{userId}/playbackSessions/{sessionId}": { "schema": { "$ref": "#/entities/PlaybackSession" }, "description": "19. Active playback sessions." },
+    "/users/{userId}/devices/{deviceId}": { "schema": { "$ref": "#/entities/Device" }, "description": "20. Registered viewer playback devices." },
+    "/appSettings/{settingId}": { "schema": { "$ref": "#/entities/AppSettings" }, "description": "21. Published viewer configuration." },
+    "/contentCollections/{collectionId}": { "schema": { "$ref": "#/entities/ContentCollection" }, "description": "22. Editorial collections managed by MATINIXX STUDIO." },
+    "/persons/{personId}": { "schema": { "$ref": "#/entities/Person" }, "description": "23. Cast & crew directory managed by MATINIXX STUDIO." },
+    "/users/{userId}/paymentTransactions/{transactionId}": { "schema": { "$ref": "#/entities/PaymentTransaction" }, "description": "24. Server-managed payment transaction records (client read-only)." },
+    "/studioRoles/{uid}": { "schema": { "$ref": "#/entities/StudioRole" }, "description": "Server-assigned Studio RBAC lookup table (strictly read-only to self, zero client writes)." },
+    "/videoAssets/{videoId}": { "schema": { "$ref": "#/entities/VideoAsset" }, "description": "25. Bunny Stream video metadata, upload status, encoding progress, and playback reference (Studio staff only)." },
+    "/global_ad_settings/{settingId}": { "schema": { "$ref": "#/entities/GlobalAdSettings" }, "description": "26. Global default automatic video ad rules (Super Admin only)." },
+    "/content_ad_settings/{contentId}": { "schema": { "$ref": "#/entities/ContentAdSettings" }, "description": "27. Per-video ad placement mode & overrides (Admin & Content Manager only)." },
+    "/video_ad_breaks/{breakId}": { "schema": { "$ref": "#/entities/VideoAdBreak" }, "description": "28. Custom video ad break timeline markers (Admin & Content Manager only)." },
+    "/ad_campaign_assignments/{assignmentId}": { "schema": { "$ref": "#/entities/AdCampaignAssignment" }, "description": "29. Break-to-campaign priority assignments (Admin & Content Manager only)." },
+    "/ad_delivery_events/{eventId}": { "schema": { "$ref": "#/entities/AdDeliveryEvent" }, "description": "30. Server-verified ad break delivery telemetry (Admin & Finance only)." },
+    "/ad_schedule_versions/{versionId}": { "schema": { "$ref": "#/entities/AdScheduleVersion" }, "description": "31. Immutable published ad break schedule snapshots (Admin & Content Manager only)." }
+  }
+}

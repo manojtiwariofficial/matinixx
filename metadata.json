@@ -1,0 +1,6 @@
+{
+  "name": "MATINIXX",
+  "description": "MATINIXX — Entertainment Without Limits. Premium OTT streaming viewer platform for movies, web series, originals, and live TV.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
