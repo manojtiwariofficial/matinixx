@@ -142,6 +142,11 @@ async function fetchPublishedCollection<T>(
 ): Promise<T[]> {
   const q = query(collection(db, colName), where('status', '==', 'published'), limit(maxItems));
   const snap = await getDocs(q);
+console.log('[MATINIXX Catalog Debug]', colName, {
+  fetched: snap.size,
+  ids: snap.docs.map((d) => d.id),
+  AP: snap.docs.find((d) => d.id === 'mov_ap_7zjcc')?.data() ?? 'AP NOT FOUND',
+});
   return snap.docs
     .map((d) => {
       const raw = d.data() as Record<string, unknown>;

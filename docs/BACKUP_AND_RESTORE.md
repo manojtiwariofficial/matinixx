@@ -3,7 +3,7 @@
 ## 1. Backup Scope & RPO/RTO Targets
 
 - **Primary Database:** Cloud Firestore (all user profiles, published OTT catalogue, verified playback sessions, immutable monthly reward snapshots, reward ledger, wallet balances, withdrawal requests, advertiser invoices, strategic partner equity records, and audit logs).
-- **Video & Media Assets:** Bunny Stream Video Library (`838065` / production library) + Bunny Storage CDN.
+- **Video & Media Assets:** Bunny Stream Video Library (`<BUNNY_STREAM_LIBRARY_ID>` / production library) + Bunny Storage CDN.
 - **Target RPO (Recovery Point Objective):** <= 15 minutes using Firestore Point-in-Time Recovery (PITR) + daily automated GCS exports.
 - **Target RTO (Recovery Time Objective):** <= 60 minutes for full Firestore export restore and API verification.
 
