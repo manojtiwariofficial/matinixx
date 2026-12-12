@@ -16,6 +16,7 @@ import { ContentCarousel } from '../components/ContentCarousel';
 import { ShareModal } from '../components/ShareModal';
 import { useApp } from '../contexts/AppContext';
 import { episodeService, seriesService } from '../services/catalogService';
+import { requestImmediateFullscreen } from '../utilities/fullscreenHelper';
 import { formatRuntime, getSimilarContent } from '../utilities/ottLogic';
 
 export function SeriesDetailsPage() {
@@ -80,11 +81,16 @@ export function SeriesDetailsPage() {
     ? episodes.find((e) => e.id === resumeEntry.episodeId)
     : seasonEpisodes[0];
 
+  const openFullscreenWatch = (path: string) => {
+    void requestImmediateFullscreen(document.documentElement);
+    navigate(path);
+  };
+
   const handlePrimaryPlay = () => {
     if (resumeEp) {
-      navigate(`/watch/episode/${resumeEp.id}`);
+      openFullscreenWatch(`/watch/episode/${resumeEp.id}`);
     } else {
-      navigate(`/watch/series/${series.id}`);
+      openFullscreenWatch(`/watch/series/${series.id}`);
     }
   };
 
@@ -165,6 +171,8 @@ export function SeriesDetailsPage() {
             <div className="flex flex-wrap items-center gap-3">
               <button
                 type="button"
+                data-tv-initial="true"
+                data-tv-focusable="true"
                 onClick={handlePrimaryPlay}
                 className="inline-flex items-center gap-2.5 px-7 py-3.5 rounded-xl bg-[#D8006C] text-[#ECEEF0] font-bold text-sm hover:bg-[#F20A7E] transition-colors cursor-pointer"
               >
@@ -176,7 +184,7 @@ export function SeriesDetailsPage() {
 
               <button
                 type="button"
-                onClick={() => navigate(`/watch/trailer/${series.id}`)}
+                onClick={() => openFullscreenWatch(`/watch/trailer/${series.id}`)}
                 className="inline-flex items-center gap-2 px-5 py-3.5 rounded-xl bg-white/10 border border-white/15 text-white font-semibold text-sm hover:bg-white/15 transition-colors cursor-pointer"
               >
                 <Film className="w-4 h-4" />
@@ -295,7 +303,7 @@ export function SeriesDetailsPage() {
                   />
                   <button
                     type="button"
-                    onClick={() => navigate(`/watch/episode/${ep.id}`)}
+                    onClick={() => openFullscreenWatch(`/watch/episode/${ep.id}`)}
                     aria-label={`Play Episode ${ep.episodeNumber} ${ep.title}`}
                     className="absolute inset-0 bg-black/35 group-hover:bg-black/20 flex items-center justify-center transition-colors cursor-pointer"
                   >
@@ -348,7 +356,7 @@ export function SeriesDetailsPage() {
                 <div className="md:col-span-2 flex md:justify-end gap-2">
                   <button
                     type="button"
-                    onClick={() => navigate(`/watch/episode/${ep.id}`)}
+                    onClick={() => openFullscreenWatch(`/watch/episode/${ep.id}`)}
                     className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-lg bg-white/10 hover:bg-[#D8006C] text-white hover:text-[#ECEEF0] text-xs font-bold transition-colors whitespace-nowrap cursor-pointer"
                   >
                     <Play className="w-3.5 h-3.5 fill-current" />

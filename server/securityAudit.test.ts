@@ -162,7 +162,7 @@ test('Security Audit [Unauthorized API Access & Data Leakage]: Protected routes 
     const statusRes = await fetch(`${baseUrl}/api/v1/system/status`);
     assert.equal(statusRes.status, 200);
     const statusText = await statusRes.text();
-    assert.equal(/6146fa50|fb6efd9d|69a074ba|BEGIN PRIVATE KEY|WEBHOOK_SECRET/i.test(statusText), false);
+    assert.equal(/apiKey|storagePassword|tokenKey|serviceAccount|BEGIN PRIVATE KEY|WEBHOOK_SECRET/i.test(statusText), false);
   });
 });
 

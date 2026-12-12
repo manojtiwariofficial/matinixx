@@ -15,6 +15,7 @@ import {
   type User,
 } from 'firebase/auth';
 import { auth } from '../database/firebase';
+import { clearLanguageSelectionFlag } from '../utilities/languagePreference';
 
 const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: 'select_account' });
@@ -48,8 +49,12 @@ export function mapFirebaseAuthError(err: unknown): string {
       return 'Sign-in window was closed before completing authentication.';
     case 'auth/popup-blocked':
       return 'Pop-up was blocked by your browser. Please allow pop-ups for MATINIXX and try again.';
-    case 'auth/unauthorized-domain':
-      return 'This domain is not yet in Firebase Authorized Domains. Add it in Firebase Console → Authentication → Settings → Authorized domains.';
+    case 'auth/unauthorized-domain': {
+      const host = typeof window !== 'undefined' ? window.location.hostname : '';
+      return host
+        ? `Domain "${host}" is not yet in Firebase Authorized Domains. Add "${host}" in Firebase Console → Authentication → Settings → Authorized domains (or sign in with Email & Password below).`
+        : 'This domain is not yet in Firebase Authorized Domains. Add it in Firebase Console → Authentication → Settings → Authorized domains.';
+    }
     case 'auth/invalid-credential':
     case 'auth/wrong-password':
     case 'auth/user-not-found':
@@ -149,6 +154,8 @@ export async function deleteCurrentAccount(): Promise<void> {
 }
 
 export async function signOutViewer(): Promise<void> {
+  const currentUid = auth.currentUser?.uid;
   clearPhoneRecaptcha();
+  clearLanguageSelectionFlag(currentUid);
   await signOut(auth);
 }

@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { CinemaArtwork } from '../components/CinemaArtwork';
 import { useApp } from '../contexts/AppContext';
 import { episodeService, seriesService } from '../services/catalogService';
+import { requestImmediateFullscreen } from '../utilities/fullscreenHelper';
 import { formatRuntime } from '../utilities/ottLogic';
 
 export function SeasonDetailsPage() {
@@ -80,7 +81,10 @@ export function SeasonDetailsPage() {
               />
               <button
                 type="button"
-                onClick={() => navigate(`/watch/episode/${ep.id}`)}
+                onClick={() => {
+                  void requestImmediateFullscreen(document.documentElement);
+                  navigate(`/watch/episode/${ep.id}`);
+                }}
                 aria-label={`Play ${ep.title}`}
                 className="absolute inset-0 bg-black/35 hover:bg-black/20 flex items-center justify-center transition-colors cursor-pointer"
               >
@@ -105,7 +109,10 @@ export function SeasonDetailsPage() {
               <div className="mt-4 flex items-center gap-3">
                 <button
                   type="button"
-                  onClick={() => navigate(`/watch/episode/${ep.id}`)}
+                  onClick={() => {
+                    void requestImmediateFullscreen(document.documentElement);
+                    navigate(`/watch/episode/${ep.id}`);
+                  }}
                   className="px-4 py-2 rounded-lg bg-[#D8006C] text-[#ECEEF0] text-xs font-bold hover:bg-[#F20A7E] cursor-pointer"
                 >
                   Watch Episode

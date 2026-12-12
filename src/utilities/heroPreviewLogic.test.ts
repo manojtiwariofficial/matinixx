@@ -3,6 +3,8 @@ import test from 'node:test';
 import type { ContentItem, ContinueWatchingEntry } from '../types/ott';
 import {
   HERO_FALLBACK_PREVIEW_MAX_SECONDS,
+  HERO_POSTER_HOLD_MS,
+  buildHeroEmbedAutoplayUrl,
   buildHeroStagingRoute,
   clampResumeSeekTarget,
   getNextHeroIndex,
@@ -204,3 +206,16 @@ test('clampResumeSeekTarget preserves exact timestamp inside duration and avoids
   assert.equal(clampResumeSeekTarget(120, 0), 120);
   assert.equal(clampResumeSeekTarget(2, 4), 0);
 });
+
+test('HERO_POSTER_HOLD_MS is 2000ms and buildHeroEmbedAutoplayUrl enables non-looping autoplay', () => {
+  assert.equal(HERO_POSTER_HOLD_MS, 2000);
+  const mutedUrl = buildHeroEmbedAutoplayUrl('https://iframe.mediadelivery.net/embed/838065/vid_1?token=abc&expires=999', true);
+  assert.ok(mutedUrl.includes('autoplay=true'));
+  assert.ok(mutedUrl.includes('muted=true'));
+  assert.ok(mutedUrl.includes('loop=false'));
+  assert.ok(mutedUrl.includes('token=abc'));
+
+  const unmutedUrl = buildHeroEmbedAutoplayUrl('https://iframe.mediadelivery.net/embed/838065/vid_1', false);
+  assert.ok(unmutedUrl.includes('muted=false'));
+});
+

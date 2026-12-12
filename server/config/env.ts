@@ -1,7 +1,12 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import dotenv from 'dotenv';
 import type { IntegrationStatusSummary } from '../../shared/contracts';
+
+if (process.env.VITEST !== 'true' && process.env.MATINIXX_DISABLE_AUTOSTART !== 'true') {
+  dotenv.config();
+}
 
 interface FirebaseAppletConfig {
   projectId?: string;
@@ -129,11 +134,23 @@ export function isProductionRuntime(): boolean {
 }
 
 export function isDemoPlaybackAllowed(): boolean {
+  if (process.env.MATINIXX_ALLOW_DEMO_PLAYBACK === 'true') {
+    return true;
+  }
   if (isProductionRuntime()) {
     return false;
   }
   return process.env.MATINIXX_ALLOW_DEMO_PLAYBACK !== 'false';
 }
+
+const DEFAULT_AUTHORIZED_ORIGINS: readonly string[] = [
+  'http://localhost:3000',
+  'https://matinixx.netlify.app',
+  'https://www.matinixx.com',
+  'https://matinixx.com',
+  'https://matinixx-214e3.web.app',
+  'https://matinixx-214e3.firebaseapp.com',
+];
 
 export const serverConfig = {
   port: Number(process.env.PORT) || 3000,
@@ -143,10 +160,13 @@ export const serverConfig = {
   get playbackSigningSecret(): string {
     return process.env.PLAYBACK_SIGNING_SECRET?.trim() || ephemeralSigningSecret;
   },
-  allowedOrigins: (process.env.MATINIXX_ALLOWED_ORIGINS || '')
-    .split(',')
-    .map((o) => o.trim())
-    .filter(Boolean),
+  get allowedOrigins(): string[] {
+    const configured = (process.env.MATINIXX_ALLOWED_ORIGINS || '')
+      .split(',')
+      .map((o) => o.trim().replace(/\/+$/g, ''))
+      .filter(Boolean);
+    return Array.from(new Set([...DEFAULT_AUTHORIZED_ORIGINS, ...configured]));
+  },
   ownerIdentity: {
     email: BOOTSTRAPPED_OWNER_EMAIL,
     uid: BOOTSTRAPPED_OWNER_UID,

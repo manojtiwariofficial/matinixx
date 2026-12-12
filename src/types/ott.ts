@@ -303,6 +303,7 @@ export interface PlaybackAuthorization {
   protocol: 'hls' | 'mp4';
   hlsUrl: string;
   mp4Url: string;
+  embedUrl?: string;
   thumbnailUrl?: string;
   qualities: Array<{ label: string; height: number; bitrateKbps: number }>;
   audioTracks: Array<{ code: string; label: string }>;

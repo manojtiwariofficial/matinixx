@@ -26,6 +26,16 @@ import type {
   WatchHistoryEntry,
   WatchlistEntry,
 } from '../types/ott';
+import {
+  clearLanguageSelectionFlag,
+  deriveUserDisplayLabel,
+  getSavedContentLanguages,
+  isGuestSessionActive,
+  normalizeContentLanguages,
+  resolveDefaultLoginProfile,
+  saveContentLanguages,
+  setGuestSessionActive,
+} from '../utilities/languagePreference';
 import { evaluatePlaybackProgress, filterCatalogForProfile, sanitizeProfileName } from '../utilities/ottLogic';
 
 interface ToastMessage {
@@ -37,6 +47,10 @@ interface ToastMessage {
 interface AppContextValue {
   // Auth & connectivity
   user: User | null;
+  isGuestSession: boolean;
+  viewerUid: string | null;
+  enterGuestMode: () => void;
+  exitGuestMode: () => void;
   authReady: boolean;
   studioRole: UserRole;
   catalogLoading: boolean;
@@ -66,6 +80,8 @@ interface AppContextValue {
   // User data scoped to active profile
   preferences: UserPreferences;
   updatePreferences: (patch: Partial<UserPreferences>) => Promise<void>;
+  contentLanguages: string[];
+  setContentLanguages: (languages: string[]) => Promise<string[]>;
   watchlist: WatchlistEntry[];
   isInWatchlist: (contentId: string) => boolean;
   toggleWatchlist: (item: ContentItem) => Promise<void>;
@@ -102,6 +118,7 @@ const AppContext = createContext<AppContextValue | null>(null);
 
 export function AppProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
+  const [isGuestSession, setIsGuestSession] = useState<boolean>(() => isGuestSessionActive());
   const [authReady, setAuthReady] = useState(false);
   const [studioRole, setStudioRole] = useState<UserRole>('viewer');
   const [firestoreOnline, setFirestoreOnline] = useState(true);
@@ -115,7 +132,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [banners, setBanners] = useState<HeroBannerItem[]>([]);
   const [liveChannels, setLiveChannels] = useState<LiveChannelItem[]>([]);
 
-  const [viewerState, setViewerState] = useState<LocalViewerState>(() => loadGuestState());
+  const [viewerState, setViewerState] = useState<LocalViewerState>(() => {
+    const guest = loadGuestState();
+    const { sortedProfiles, defaultProfileId } = resolveDefaultLoginProfile(guest.profiles, 'Guest');
+    return { ...guest, profiles: sortedProfiles, activeProfileId: defaultProfileId };
+  });
+  const [contentLanguages, setContentLanguagesState] = useState<string[]>(() =>
+    getSavedContentLanguages(isGuestSessionActive() ? 'guest' : null, 'Hindi')
+  );
   const [kidsOverride, setKidsOverride] = useState(false);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
 
@@ -172,27 +196,86 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, async (firebaseUser) => {
       setUser(firebaseUser);
+      // Always start a login / auth transition on the user's own non-kids profile (never stale Kids mode)
+      setKidsOverride(false);
       if (firebaseUser) {
+        // Real Firebase sign-in supersedes Guest Mode cleanly
+        setGuestSessionActive(false);
+        setIsGuestSession(false);
         try {
           const [loaded, resolvedRole] = await Promise.all([
             userDataService.ensureAndLoadUserData(firebaseUser),
             resolveStudioRoleForUser(firebaseUser),
           ]);
           setViewerState(loaded);
+          setContentLanguagesState(
+            getSavedContentLanguages(firebaseUser.uid, loaded.preferences.preferredLanguage)
+          );
           setStudioRole(resolvedRole);
         } catch (err) {
           console.error('Failed to sync user data:', err);
-          setViewerState(loadGuestState());
+          const fallbackGuest = loadGuestState();
+          const userLabel = deriveUserDisplayLabel(firebaseUser);
+          const { sortedProfiles, defaultProfileId } = resolveDefaultLoginProfile(
+            fallbackGuest.profiles,
+            userLabel
+          );
+          setViewerState({
+            ...fallbackGuest,
+            profiles: sortedProfiles,
+            activeProfileId: defaultProfileId,
+            preferences: {
+              ...fallbackGuest.preferences,
+              displayName: userLabel,
+              email: firebaseUser.email || '',
+            },
+          });
+          setContentLanguagesState(
+            getSavedContentLanguages(firebaseUser.uid, fallbackGuest.preferences.preferredLanguage)
+          );
           setStudioRole('viewer');
         }
       } else {
-        setViewerState(loadGuestState());
+        const guest = loadGuestState();
+        const { sortedProfiles, defaultProfileId } = resolveDefaultLoginProfile(guest.profiles, 'Guest');
+        setViewerState({ ...guest, profiles: sortedProfiles, activeProfileId: defaultProfileId });
+        const guestActive = isGuestSessionActive();
+        setIsGuestSession(guestActive);
+        setContentLanguagesState(
+          getSavedContentLanguages(guestActive ? 'guest' : null, guest.preferences.preferredLanguage)
+        );
         setStudioRole('viewer');
       }
       setAuthReady(true);
     });
     return unsub;
   }, []);
+
+  const viewerUid = user?.uid ?? (isGuestSession ? 'guest' : null);
+
+  const enterGuestMode = useCallback(() => {
+    setGuestSessionActive(true);
+    setIsGuestSession(true);
+    setKidsOverride(false);
+    setStudioRole('viewer');
+    const guest = loadGuestState();
+    const { sortedProfiles, defaultProfileId } = resolveDefaultLoginProfile(guest.profiles, 'Guest');
+    setViewerState({
+      ...guest,
+      profiles: sortedProfiles,
+      activeProfileId: defaultProfileId,
+    });
+    setContentLanguagesState(getSavedContentLanguages('guest', guest.preferences.preferredLanguage));
+    pushToast('Watching as Guest Viewer — no email or password needed', 'success');
+  }, [pushToast]);
+
+  const exitGuestMode = useCallback(() => {
+    setGuestSessionActive(false);
+    setIsGuestSession(false);
+    setKidsOverride(false);
+    clearLanguageSelectionFlag('guest');
+    pushToast('Exited Guest Mode', 'info');
+  }, [pushToast]);
 
   // Persist guest state automatically
   const commitViewerState = useCallback(
@@ -211,6 +294,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const activeProfile = useMemo(() => {
     return (
       viewerState.profiles.find((p) => p.id === viewerState.activeProfileId) ||
+      viewerState.profiles.find((p) => p.isMain && !p.isKids) ||
+      viewerState.profiles.find((p) => !p.isKids) ||
       viewerState.profiles[0] ||
       createDefaultGuestState().profiles[0]
     );
@@ -339,6 +424,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       }
     },
     [user, commitViewerState]
+  );
+
+  const setContentLanguages = useCallback(
+    async (languages: string[]) => {
+      const normalized = normalizeContentLanguages(languages);
+      const saved = saveContentLanguages(viewerUid || 'guest', normalized.length > 0 ? normalized : ['Hindi']);
+      setContentLanguagesState(saved);
+      // Persist primary video content language to Firestore user preferences (strictly <= 40 chars per rules)
+      await updatePreferences({ preferredLanguage: saved[0] }).catch(() => {});
+      return saved;
+    },
+    [viewerUid, updatePreferences]
   );
 
   // Scoped profile lists
@@ -584,6 +681,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const value: AppContextValue = {
     user,
+    isGuestSession,
+    viewerUid,
+    enterGuestMode,
+    exitGuestMode,
     authReady,
     studioRole,
     catalogLoading,
@@ -607,6 +708,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     deleteProfile,
     preferences: viewerState.preferences,
     updatePreferences,
+    contentLanguages,
+    setContentLanguages,
     watchlist,
     isInWatchlist,
     toggleWatchlist,

@@ -28,6 +28,12 @@ import type {
   WatchlistEntry,
 } from '../types/ott';
 import { isValidEntityId, sanitizeProfileName } from '../utilities/ottLogic';
+import { deriveUserDisplayLabel, resolveDefaultLoginProfile } from '../utilities/languagePreference';
+import {
+  PlaybackAuthorizationError,
+  resolveClientFallbackPlayback,
+  type PlaybackErrorCode,
+} from '../utilities/playbackFallback';
 
 const GUEST_STORAGE_KEY = 'matinixx_viewer_guest_state_v1';
 
@@ -151,14 +157,18 @@ export function isVerifiedViewer(user: User | null): boolean {
 export const userDataService = {
   async ensureAndLoadUserData(user: User): Promise<LocalViewerState> {
     const uid = user.uid;
+    const resolvedUserLabel = deriveUserDisplayLabel(user);
     if (!isVerifiedViewer(user)) {
       // Security rules require verified email or verified phone OTP for Firestore writes; fall back to local cache until verified.
       const local = loadGuestState();
+      const { sortedProfiles, defaultProfileId } = resolveDefaultLoginProfile(local.profiles, resolvedUserLabel);
       return {
         ...local,
+        profiles: sortedProfiles.map((p) => (p.id === defaultProfileId ? { ...p, userId: uid } : p)),
+        activeProfileId: defaultProfileId,
         preferences: {
           ...local.preferences,
-          displayName: user.displayName || user.phoneNumber || local.preferences.displayName,
+          displayName: resolvedUserLabel,
           email: user.email || '',
         },
       };
@@ -240,7 +250,11 @@ export const userDataService = {
         };
       });
 
-      const resolvedProfiles = profiles.length > 0 ? profiles : createDefaultProfiles(uid, user.displayName || 'Viewer');
+      const baseProfiles = profiles.length > 0 ? profiles : createDefaultProfiles(uid, resolvedUserLabel);
+      const { sortedProfiles: resolvedProfiles, defaultProfileId } = resolveDefaultLoginProfile(
+        baseProfiles,
+        resolvedUserLabel
+      );
 
       const watchlist: WatchlistEntry[] = wlSnap.docs.map((d) => {
         const data = d.data();
@@ -316,7 +330,7 @@ export const userDataService = {
 
       return {
         preferences: {
-          displayName: String(uData.displayName || user.displayName || 'Viewer'),
+          displayName: String(uData.displayName || resolvedUserLabel),
           email: String(uData.email || user.email || ''),
           preferredLanguage: String(uData.preferredLanguage || 'Hindi'),
           subtitleLanguage: String(uData.subtitleLanguage || 'English'),
@@ -329,7 +343,7 @@ export const userDataService = {
           searchHistory: Array.isArray(uData.searchHistory) ? (uData.searchHistory as string[]).slice(0, 20) : [],
         },
         profiles: resolvedProfiles,
-        activeProfileId: resolvedProfiles[0].id,
+        activeProfileId: defaultProfileId,
         watchlist,
         continueWatching,
         watchHistory,
@@ -548,20 +562,63 @@ export const playbackService = {
       }
     }
 
-    const res = await fetch('/api/v1/playback/session', {
-      method: 'POST',
-      headers,
-      body: JSON.stringify(params),
-    });
-    const body = (await res.json().catch(() => null)) as
-      | { success?: boolean; data?: PlaybackAuthorization; error?: { message?: string } | string }
-      | null;
+    const publicBunnyCdn =
+      typeof import.meta !== 'undefined' &&
+      import.meta.env &&
+      typeof import.meta.env.VITE_BUNNY_STREAM_CDN_HOSTNAME === 'string'
+        ? import.meta.env.VITE_BUNNY_STREAM_CDN_HOSTNAME
+        : undefined;
+
+    let res: Response;
+    try {
+      res = await fetch('/api/v1/playback/session', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(params),
+      });
+    } catch {
+      // Network unreachable (e.g. static preview without API server): enforce parental checks & resolve fallback
+      return resolveClientFallbackPlayback(params, publicBunnyCdn);
+    }
+
+    const contentType = res.headers.get('content-type') || '';
+    const isJson = contentType.toLowerCase().includes('application/json');
+    const body = isJson
+      ? ((await res.json().catch(() => null)) as
+          | {
+              success?: boolean;
+              data?: PlaybackAuthorization;
+              error?: { code?: string; message?: string } | string;
+            }
+          | null)
+      : null;
+
+    // Static hosting (e.g. Netlify without Functions) returns 404/405 or HTML index.html for /api/*
+    if ((res.status === 404 || res.status === 405 || !isJson || !body) && res.status !== 403 && res.status !== 401) {
+      return resolveClientFallbackPlayback(params, publicBunnyCdn);
+    }
+
+    // If parental control passed on the server and the only blocker is missing server-side
+    // Bunny secrets (503 SERVICE_UNCONFIGURED), resolve public Bunny CDN / direct playback cleanly.
+    if (res.status === 503) {
+      return resolveClientFallbackPlayback(params, publicBunnyCdn);
+    }
+
     if (!res.ok || !body || !body.success || !body.data) {
+      const errObj = typeof body?.error === 'object' && body.error !== null ? body.error : null;
+      const errCode = (errObj?.code ||
+        (res.status === 403
+          ? 'PARENTAL_RESTRICTED'
+          : res.status === 401
+            ? 'UNAUTHORIZED'
+            : res.status === 503
+              ? 'SERVICE_UNCONFIGURED'
+              : 'UNKNOWN')) as PlaybackErrorCode;
       const errMsg =
         typeof body?.error === 'string'
           ? body.error
-          : body?.error?.message || 'Playback authorization denied.';
-      throw new Error(errMsg);
+          : errObj?.message || 'Unable to start playback right now.';
+      throw new PlaybackAuthorizationError(errCode, errMsg, res.status);
     }
     return body.data;
   },

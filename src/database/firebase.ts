@@ -1,6 +1,6 @@
 import { initializeApp, getApps, getApp } from 'firebase/app';
 import { getAnalytics, isSupported as isAnalyticsSupported, type Analytics } from 'firebase/analytics';
-import { getAuth } from 'firebase/auth';
+import { browserLocalPersistence, getAuth, setPersistence } from 'firebase/auth';
 import { getFirestore, doc, getDocFromServer } from 'firebase/firestore';
 import { getStorage } from 'firebase/storage';
 import firebaseConfig from '../../firebase-applet-config.json';
@@ -19,6 +19,9 @@ export const db =
     ? getFirestore(firebaseApp, firebaseConfig.firestoreDatabaseId)
     : getFirestore(firebaseApp);
 export const auth = getAuth(firebaseApp);
+if (typeof window !== 'undefined') {
+  void setPersistence(auth, browserLocalPersistence).catch(() => {});
+}
 export const storage = getStorage(firebaseApp);
 
 export let analytics: Analytics | null = null;

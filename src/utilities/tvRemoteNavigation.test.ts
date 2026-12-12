@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  findHorizontalRowNeighbor,
   findNextSpatialCandidate,
   isSmartTvUserAgent,
   normalizeTvRemoteKey,
@@ -18,46 +19,70 @@ test('normalizeTvRemoteKey maps D-pad, Select, and Back across Samsung Tizen, LG
   assert.equal(normalizeTvRemoteKey({ key: 'ArrowDown' }), 'down');
   assert.equal(normalizeTvRemoteKey({ key: 'ArrowLeft' }), 'left');
   assert.equal(normalizeTvRemoteKey({ key: 'ArrowRight' }), 'right');
+  assert.equal(normalizeTvRemoteKey({ key: 'NavigationUp' }), 'up');
+  assert.equal(normalizeTvRemoteKey({ key: 'NavigationDown' }), 'down');
+  assert.equal(normalizeTvRemoteKey({ key: 'NavigationLeft' }), 'left');
+  assert.equal(normalizeTvRemoteKey({ key: 'NavigationRight' }), 'right');
 
-  // Legacy keyCode D-pad
+  // KeyboardEvent.code fallback when Smart TV browser reports key="Unidentified"
+  assert.equal(normalizeTvRemoteKey({ key: 'Unidentified', code: 'ArrowUp' }), 'up');
+  assert.equal(normalizeTvRemoteKey({ key: 'Unidentified', code: 'ArrowDown' }), 'down');
+  assert.equal(normalizeTvRemoteKey({ key: 'Unidentified', code: 'Enter' }), 'select');
+
+  // Legacy & Android TV hardware keyCode D-pad
   assert.equal(normalizeTvRemoteKey({ keyCode: 37 }), 'left');
   assert.equal(normalizeTvRemoteKey({ keyCode: 38 }), 'up');
   assert.equal(normalizeTvRemoteKey({ keyCode: 39 }), 'right');
   assert.equal(normalizeTvRemoteKey({ keyCode: 40 }), 'down');
+  assert.equal(normalizeTvRemoteKey({ keyCode: 20 }), 'down'); // Android TV KEYCODE_DPAD_DOWN
+  assert.equal(normalizeTvRemoteKey({ keyCode: 21 }), 'left'); // Android TV KEYCODE_DPAD_LEFT
+  assert.equal(normalizeTvRemoteKey({ keyCode: 22 }), 'right'); // Android TV KEYCODE_DPAD_RIGHT
 
   // Select / OK
   assert.equal(normalizeTvRemoteKey({ key: 'Enter' }), 'select');
   assert.equal(normalizeTvRemoteKey({ code: 'NumpadEnter' }), 'select');
   assert.equal(normalizeTvRemoteKey({ key: 'Select' }), 'select');
+  assert.equal(normalizeTvRemoteKey({ key: 'OK' }), 'select');
   assert.equal(normalizeTvRemoteKey({ keyCode: 23 }), 'select'); // Android TV / Fire TV DPAD_CENTER
+  assert.equal(normalizeTvRemoteKey({ keyCode: 66 }), 'select'); // Android TV KEYCODE_ENTER
 
   // Vendor Back keys
   assert.equal(normalizeTvRemoteKey({ key: 'Escape' }), 'back');
   assert.equal(normalizeTvRemoteKey({ key: 'XF86Back' }), 'back');
   assert.equal(normalizeTvRemoteKey({ key: 'GoBack' }), 'back');
+  assert.equal(normalizeTvRemoteKey({ key: 'Return' }), 'back');
   assert.equal(normalizeTvRemoteKey({ keyCode: 10009 }), 'back'); // Samsung Tizen Return
   assert.equal(normalizeTvRemoteKey({ keyCode: 461 }), 'back'); // LG webOS / HbbTV Back
   assert.equal(normalizeTvRemoteKey({ keyCode: 4 }), 'back'); // Android TV / Fire TV Back
+  assert.equal(normalizeTvRemoteKey({ keyCode: 111 }), 'back'); // Android TV KEYCODE_ESCAPE
 });
 
 test('normalizeTvRemoteKey maps hardware TV media playback & channel keys', () => {
   assert.equal(normalizeTvRemoteKey({ key: 'MediaPlayPause' }), 'play_pause');
+  assert.equal(normalizeTvRemoteKey({ keyCode: 85 }), 'play_pause'); // Android TV
   assert.equal(normalizeTvRemoteKey({ keyCode: 179 }), 'play_pause');
   assert.equal(normalizeTvRemoteKey({ keyCode: 10252 }), 'play_pause'); // Tizen
   assert.equal(normalizeTvRemoteKey({ keyCode: 415 }), 'play');
+  assert.equal(normalizeTvRemoteKey({ keyCode: 126 }), 'play');
   assert.equal(normalizeTvRemoteKey({ keyCode: 19 }), 'pause');
+  assert.equal(normalizeTvRemoteKey({ keyCode: 127 }), 'pause');
   assert.equal(normalizeTvRemoteKey({ keyCode: 412 }), 'rewind');
+  assert.equal(normalizeTvRemoteKey({ keyCode: 89 }), 'rewind');
   assert.equal(normalizeTvRemoteKey({ keyCode: 417 }), 'fast_forward');
+  assert.equal(normalizeTvRemoteKey({ keyCode: 90 }), 'fast_forward');
   assert.equal(normalizeTvRemoteKey({ keyCode: 413 }), 'stop');
+  assert.equal(normalizeTvRemoteKey({ keyCode: 86 }), 'stop');
   assert.equal(normalizeTvRemoteKey({ keyCode: 427 }), 'channel_up');
+  assert.equal(normalizeTvRemoteKey({ keyCode: 166 }), 'channel_up');
   assert.equal(normalizeTvRemoteKey({ keyCode: 428 }), 'channel_down');
+  assert.equal(normalizeTvRemoteKey({ keyCode: 167 }), 'channel_down');
   assert.equal(normalizeTvRemoteKey({ keyCode: 449 }), 'mute');
   assert.equal(normalizeTvRemoteKey({ keyCode: 447 }), 'volume_up');
   assert.equal(normalizeTvRemoteKey({ keyCode: 448 }), 'volume_down');
   assert.equal(normalizeTvRemoteKey({ keyCode: 457 }), 'info');
 });
 
-test('isSmartTvUserAgent accurately detects major Smart TV models and ignores phones/desktops', () => {
+test('isSmartTvUserAgent accurately detects major Smart TV models and TV browsers while ignoring phones/desktops', () => {
   assert.equal(
     isSmartTvUserAgent('Mozilla/5.0 (SMART-TV; LINUX; Tizen 7.0) AppleWebKit/537.36'),
     true
@@ -83,6 +108,14 @@ test('isSmartTvUserAgent accurately detects major Smart TV models and ignores ph
     true
   );
   assert.equal(
+    isSmartTvUserAgent('Mozilla/5.0 (Linux; Android 11; JioPages/4.2) AppleWebKit/537.36'),
+    true
+  );
+  assert.equal(
+    isSmartTvUserAgent('Mozilla/5.0 (Linux; Android 10; OnePlusTV) TV Bro/1.8'),
+    true
+  );
+  assert.equal(
     isSmartTvUserAgent('Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) Safari/604.1'),
     false
   );
@@ -90,6 +123,15 @@ test('isSmartTvUserAgent accurately detects major Smart TV models and ignores ph
     isSmartTvUserAgent('Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/124.0.0.0 Safari/537.36'),
     false
   );
+});
+
+test('findHorizontalRowNeighbor steps deterministically across horizontal carousel cards', () => {
+  const row = ['card-1', 'card-2', 'card-3'];
+  assert.equal(findHorizontalRowNeighbor(row, 'card-1', 'right'), 'card-2');
+  assert.equal(findHorizontalRowNeighbor(row, 'card-2', 'right'), 'card-3');
+  assert.equal(findHorizontalRowNeighbor(row, 'card-3', 'right'), null);
+  assert.equal(findHorizontalRowNeighbor(row, 'card-3', 'left'), 'card-2');
+  assert.equal(findHorizontalRowNeighbor(row, 'card-1', 'left'), null);
 });
 
 test('findNextSpatialCandidate navigates cleanly across horizontal carousel rows and vertical stacks', () => {

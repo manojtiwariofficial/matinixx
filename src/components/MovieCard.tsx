@@ -159,13 +159,13 @@ export const MovieCard = memo(function MovieCard({
             : 'border-[#B8BEC6]/12'
         } ${CARD_ASPECT_CLASSES[effectiveVariant]}`}
       >
-        {isShort ? (
+        {isShort || onLoadToHero ? (
           <button
             type="button"
             onClick={handleStageInHero}
             data-tv-focusable="true"
             className="block w-full h-full text-left focus:outline-none cursor-pointer"
-            aria-label={`Load ${item.title} preview in Hero`}
+            aria-label={`Load ${item.title} in Hero`}
           >
             <CinemaArtwork
               src={artworkSrc}
@@ -174,7 +174,7 @@ export const MovieCard = memo(function MovieCard({
               subtitle={`${item.releaseYear} · ${item.genres[0] || item.language}`}
               palette={item.artPalette}
               motif={item.artMotif}
-              variant="backdrop"
+              variant={isShort ? 'backdrop' : isLandscape ? 'thumbnail' : 'poster'}
               className={focalClass}
             />
           </button>
@@ -261,8 +261,11 @@ export const MovieCard = memo(function MovieCard({
           </button>
         )}
 
-        {/* Hover / focus expanded cinema info overlay (safe-zone inset padding) */}
-        <div className="pointer-events-none group-hover:pointer-events-auto group-focus-within:pointer-events-auto opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity duration-200 absolute inset-0 z-20 bg-gradient-to-t from-[#000000] via-[#000000]/85 to-[#000000]/20 p-3.5 flex flex-col justify-end">
+        {/* Hover / focus expanded cinema info overlay (safe-zone inset padding; skipped in TV D-pad so focus glides cleanly card-to-card) */}
+        <div
+          data-tv-skip-subtree="true"
+          className="pointer-events-none group-hover:pointer-events-auto group-focus-within:pointer-events-auto opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity duration-200 absolute inset-0 z-20 bg-gradient-to-t from-[#000000] via-[#000000]/85 to-[#000000]/20 p-3.5 flex flex-col justify-end"
+        >
           <p className="text-[11px] text-[#FF3B9A] font-semibold mb-0.5 tabular-nums truncate">
             {item.imdbRating ? `IMDb ${item.imdbRating.toFixed(1)}` : `MATINIXX ${item.matinixxRating.toFixed(1)}`}
             <span className="text-[#B8BEC6]/40 mx-1">·</span>
@@ -320,6 +323,8 @@ export const MovieCard = memo(function MovieCard({
         <div className="mt-2 px-0.5">
           <Link
             to={detailsRoute}
+            data-tv-skip="true"
+            tabIndex={-1}
             className="block font-display font-semibold text-xs sm:text-sm text-[#ECEEF0] hover:text-[#FF3B9A] transition-colors truncate"
           >
             {item.title}
@@ -358,6 +363,8 @@ export const MovieCard = memo(function MovieCard({
           <div className="mt-2 ml-auto px-0.5 w-[144px] sm:w-[162px] lg:w-[176px]">
             <Link
               to={detailsRoute}
+              data-tv-skip="true"
+              tabIndex={-1}
               className="block font-display font-semibold text-xs sm:text-sm text-[#ECEEF0] hover:text-[#FF3B9A] transition-colors truncate"
             >
               {item.title}

@@ -1,0 +1,20 @@
+{
+  "id": "com.matinixx.tv",
+  "version": "1.0.0",
+  "vendor": "MATINIXX Entertainment Private Limited",
+  "type": "web",
+  "main": "index.html",
+  "title": "MATINIXX",
+  "icon": "icon-80.png",
+  "largeIcon": "icon-130.png",
+  "splashBackground": "splash-1920x1080.png",
+  "bgColor": "#000000",
+  "iconColor": "#000000",
+  "resolution": "1920x1080",
+  "handlesRelaunch": true,
+  "disableBackHistoryAPI": false,
+  "requiredPermissions": [
+    "time.query",
+    "application.operation"
+  ]
+}

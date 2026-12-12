@@ -69,6 +69,7 @@ export const ContentCarousel = memo(function ContentCarousel({
             )}
             <button
               type="button"
+              data-tv-skip="true"
               onClick={() => scrollByAmount('left')}
               aria-label={`Scroll ${title} left`}
               className="hidden sm:inline-flex items-center justify-center w-9 h-9 rounded-lg bg-[#0D0D0F] border border-[#B8BEC6]/15 text-[#B8BEC6] hover:border-[#D8006C]/75 hover:text-[#ECEEF0] transition-colors cursor-pointer"
@@ -77,6 +78,7 @@ export const ContentCarousel = memo(function ContentCarousel({
             </button>
             <button
               type="button"
+              data-tv-skip="true"
               onClick={() => scrollByAmount('right')}
               aria-label={`Scroll ${title} right`}
               className="hidden sm:inline-flex items-center justify-center w-9 h-9 rounded-lg bg-[#0D0D0F] border border-[#B8BEC6]/15 text-[#B8BEC6] hover:border-[#D8006C]/75 hover:text-[#ECEEF0] transition-colors cursor-pointer"
@@ -88,7 +90,8 @@ export const ContentCarousel = memo(function ContentCarousel({
 
         <div
           ref={scrollerRef}
-          className={`flex overflow-x-auto no-scrollbar pb-2 scroll-smooth snap-x snap-mandatory ${
+          data-tv-row="true"
+          className={`flex overflow-x-auto no-scrollbar py-2 px-1 scroll-smooth snap-x snap-mandatory ${
             variant === 'top10' ? 'gap-5 sm:gap-6 items-end' : 'gap-4'
           }`}
         >

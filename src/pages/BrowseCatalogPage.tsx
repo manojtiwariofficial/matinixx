@@ -3,6 +3,7 @@ import { useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { MovieCard } from '../components/MovieCard';
 import { useApp } from '../contexts/AppContext';
+import { prioritizeCatalogByLanguage } from '../utilities/languagePreference';
 import { ALL_GENRES, ALL_LANGUAGES, filterAndSortCatalog } from '../utilities/ottLogic';
 
 interface BrowseCatalogPageProps {
@@ -33,8 +34,13 @@ const MODE_META: Record<BrowseCatalogPageProps['mode'], { title: string; subtitl
 };
 
 export function BrowseCatalogPage({ mode }: BrowseCatalogPageProps) {
-  const { catalog } = useApp();
+  const { catalog, preferences, contentLanguages } = useApp();
   const [searchParams] = useSearchParams();
+
+  const preferredLangs = useMemo(
+    () => (contentLanguages.length > 0 ? contentLanguages : [preferences.preferredLanguage || 'Hindi']),
+    [contentLanguages, preferences.preferredLanguage]
+  );
 
   const [genre, setGenre] = useState(searchParams.get('genre') || 'All');
   const [language, setLanguage] = useState(searchParams.get('language') || 'All');
@@ -69,18 +75,17 @@ export function BrowseCatalogPage({ mode }: BrowseCatalogPageProps) {
     [baseItems]
   );
 
-  const filteredItems = useMemo(
-    () =>
-      filterAndSortCatalog(baseItems, {
-        genre,
-        language,
-        year,
-        minRating,
-        mediaKind: mode === 'originals' ? mediaKind : 'all',
-        sortBy,
-      }),
-    [baseItems, genre, language, year, minRating, mediaKind, sortBy, mode]
-  );
+  const filteredItems = useMemo(() => {
+    const filtered = filterAndSortCatalog(baseItems, {
+      genre,
+      language,
+      year,
+      minRating,
+      mediaKind: mode === 'originals' ? mediaKind : 'all',
+      sortBy,
+    });
+    return language === 'All' ? prioritizeCatalogByLanguage(filtered, preferredLangs) : filtered;
+  }, [baseItems, genre, language, year, minRating, mediaKind, sortBy, mode, preferredLangs]);
 
   const resetFilters = () => {
     setGenre('All');

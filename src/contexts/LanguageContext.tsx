@@ -36,7 +36,7 @@ function loadInitialLanguage(): AppLanguageCode {
 }
 
 export function LanguageProvider({ children }: { children: React.ReactNode }) {
-  const { updatePreferences, pushToast } = useApp();
+  const { pushToast } = useApp();
   const [language, setLanguageState] = useState<AppLanguageCode>(loadInitialLanguage);
   const [switcherOpen, setSwitcherOpen] = useState(false);
 
@@ -56,13 +56,11 @@ export function LanguageProvider({ children }: { children: React.ReactNode }) {
       } catch {
         // Ignore storage error
       }
-      // Sync viewer's preferred catalog & subtitle language seamlessly
-      void updatePreferences({ preferredLanguage: opt.catalogLanguage }).catch(() => {});
       if (notify) {
         pushToast(`${translate(resolved, 'lang.switchedToast')} ${opt.nativeLabel} (${opt.label})`, 'success');
       }
     },
-    [updatePreferences, pushToast]
+    [pushToast]
   );
 
   const t = useCallback((key: TranslationKey) => translate(language, key), [language]);

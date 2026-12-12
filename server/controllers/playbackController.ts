@@ -57,6 +57,7 @@ export function authorizePlaybackInternal(req: AuthenticatedRequest): PlaybackSe
     provider: stream.provider,
     hlsUrl: stream.hlsUrl,
     mp4Url: stream.mp4Url,
+    embedUrl: stream.embedUrl,
     thumbnailUrl: stream.thumbnailUrl,
     qualities: stream.qualities,
     audioTracks: stream.audioTracks,

@@ -2,6 +2,7 @@ import { Clock, Play, Trash2 } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
 import { CinemaArtwork } from '../components/CinemaArtwork';
 import { useApp } from '../contexts/AppContext';
+import { requestImmediateFullscreen } from '../utilities/fullscreenHelper';
 import { formatTimecode, getContentRoute } from '../utilities/ottLogic';
 
 export function ViewingHistoryPage() {
@@ -73,11 +74,12 @@ export function ViewingHistoryPage() {
                 {item && (
                   <button
                     type="button"
-                    onClick={() =>
+                    onClick={() => {
+                      void requestImmediateFullscreen(document.documentElement);
                       navigate(
                         `/watch/${item.contentType === 'web_series' || item.contentType === 'tv_show' ? 'series' : 'movie'}/${item.id}`
-                      )
-                    }
+                      );
+                    }}
                     className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-white/10 hover:bg-[#D8006C] text-white hover:text-[#ECEEF0] text-xs font-bold transition-colors self-start sm:self-center cursor-pointer"
                   >
                     <Play className="w-3.5 h-3.5 fill-current" />

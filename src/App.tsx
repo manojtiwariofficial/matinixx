@@ -1,13 +1,15 @@
-import { lazy, Suspense, useEffect } from 'react';
-import { BrowserRouter, Route, Routes } from 'react-router-dom';
+import { lazy, Suspense, useEffect, type ReactNode } from 'react';
+import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { BrandLogo } from './components/BrandLogo';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { LanguageSwitcherModal } from './components/LanguageSwitcherModal';
-import { AppProvider } from './contexts/AppContext';
+import { OfflineIndicator } from './components/OfflineIndicator';
+import { AppProvider, useApp } from './contexts/AppContext';
 import { LanguageProvider } from './contexts/LanguageContext';
 import { useSpatialNavigation } from './hooks/useSpatialNavigation';
 import { MainLayout } from './layouts/MainLayout';
 import { HomePage } from './pages/HomePage';
+import { hasCompletedLanguageSelection, resolveViewerAuthAccess } from './utilities/languagePreference';
 
 // Route-level code splitting for fast startup on Smart TVs, mobile, and desktop
 const AccountSettingsPage = lazy(() =>
@@ -20,6 +22,9 @@ const LoginPage = lazy(() => import('./pages/AuthPages').then((m) => ({ default:
 const RegisterPage = lazy(() => import('./pages/AuthPages').then((m) => ({ default: m.RegisterPage })));
 const ForgotPasswordPage = lazy(() =>
   import('./pages/AuthPages').then((m) => ({ default: m.ForgotPasswordPage }))
+);
+const LanguageOnboardingPage = lazy(() =>
+  import('./pages/LanguageOnboardingPage').then((m) => ({ default: m.LanguageOnboardingPage }))
 );
 const BrowseCatalogPage = lazy(() =>
   import('./pages/BrowseCatalogPage').then((m) => ({ default: m.BrowseCatalogPage }))
@@ -93,11 +98,48 @@ function RedirectToManagerApp({ targetPath }: { targetPath: string }) {
 
 function RouteLoadingFallback() {
   return (
-    <div className="min-h-[60vh] flex flex-col items-center justify-center gap-4 px-4 py-20 bg-[#000000]">
+    <div className="min-h-screen flex flex-col items-center justify-center gap-4 px-4 py-20 bg-[#000000]">
       <BrandLogo size="lg" asLink={false} />
       <div className="w-8 h-8 rounded-full border-3 border-white/15 border-t-[#D8006C] animate-spin" />
     </div>
   );
+}
+
+function ViewerAuthGate({ children }: { children: ReactNode }) {
+  const { user, isGuestSession, viewerUid, authReady } = useApp();
+  const location = useLocation();
+
+  if (!authReady) {
+    return <RouteLoadingFallback />;
+  }
+
+  const decision = resolveViewerAuthAccess({
+    hasFirebaseUser: Boolean(user),
+    isGuestSession,
+    hasCompletedLanguage: hasCompletedLanguageSelection(viewerUid),
+  });
+
+  if (decision === 'login') {
+    return (
+      <Navigate
+        to="/login"
+        replace
+        state={{ from: `${location.pathname}${location.search}` }}
+      />
+    );
+  }
+
+  if (decision === 'select-language') {
+    return (
+      <Navigate
+        to="/select-language"
+        replace
+        state={{ from: `${location.pathname}${location.search}` }}
+      />
+    );
+  }
+
+  return <>{children}</>;
 }
 
 function GlobalTvRemoteController() {
@@ -113,66 +155,109 @@ export default function App() {
           <BrowserRouter>
             <GlobalTvRemoteController />
             <LanguageSwitcherModal />
+            <OfflineIndicator />
             <Suspense fallback={<RouteLoadingFallback />}>
-            <Routes>
-              {/* Fullscreen Standalone Routes */}
-              <Route path="/watch/:type/:id" element={<VideoPlayerPage />} />
-              <Route path="/login" element={<LoginPage />} />
-              <Route path="/register" element={<RegisterPage />} />
-              <Route path="/forgot-password" element={<ForgotPasswordPage />} />
-              <Route path="/profiles" element={<ProfileSelectionPage />} />
+              <Routes>
+                {/* Public Authentication & Onboarding Routes */}
+                <Route path="/login" element={<LoginPage />} />
+                <Route path="/register" element={<RegisterPage />} />
+                <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+                <Route path="/select-language" element={<LanguageOnboardingPage />} />
 
-              {/* Legacy Admin / Studio URLs redirect to the standalone MATINIXX MANAGER app */}
-              <Route path="/studio/*" element={<RedirectToManagerApp targetPath="/manager/videos/movies" />} />
-              <Route path="/admin/*" element={<RedirectToManagerApp targetPath="/manager/revenue/engine" />} />
+                {/* Public Legal & Support Info */}
+                <Route
+                  path="/privacy"
+                  element={
+                    <MainLayout>
+                      <PrivacyPolicyPage />
+                    </MainLayout>
+                  }
+                />
+                <Route
+                  path="/terms"
+                  element={
+                    <MainLayout>
+                      <TermsPage />
+                    </MainLayout>
+                  }
+                />
+                <Route
+                  path="/help"
+                  element={
+                    <MainLayout>
+                      <HelpSupportPage />
+                    </MainLayout>
+                  }
+                />
 
-              {/* Standard Viewer & Platform Shell Routes */}
-              <Route
-                path="*"
-                element={
-                  <MainLayout>
-                    <Suspense fallback={<RouteLoadingFallback />}>
-                      <Routes>
-                        <Route path="/" element={<HomePage />} />
-                        <Route path="/movies" element={<BrowseCatalogPage mode="movies" />} />
-                        <Route path="/tv-shows" element={<BrowseCatalogPage mode="tv_shows" />} />
-                        <Route path="/web-series" element={<BrowseCatalogPage mode="web_series" />} />
-                        <Route path="/music" element={<BrowseCatalogPage mode="music" />} />
-                        <Route path="/originals" element={<BrowseCatalogPage mode="originals" />} />
-                        <Route path="/live-tv" element={<LiveTVPage />} />
-                        <Route path="/watch-and-earn" element={<WatchAndEarnPage />} />
-                        <Route path="/analytics" element={<ViewerAnalyticsPage />} />
-                        <Route path="/wallet" element={<WalletPage />} />
-                        <Route path="/advertiser" element={<AdvertiserPortalPage />} />
-                        <Route path="/partner" element={<StrategicPartnerPortalPage />} />
-                        <Route path="/my-list" element={<MyListPage />} />
-                        <Route path="/search" element={<SearchPage />} />
-                        <Route path="/movie/:slug" element={<MovieDetailsPage />} />
-                        <Route path="/series/:slug" element={<SeriesDetailsPage />} />
-                        <Route path="/series/:slug/season/:seasonNumber" element={<SeasonDetailsPage />} />
-                        <Route
-                          path="/series/:slug/season/:seasonNumber/episode/:episodeNumber"
-                          element={<EpisodeDetailsPage />}
-                        />
-                        <Route path="/profiles/manage" element={<ProfileManagementPage />} />
-                        <Route path="/kids" element={<KidsModePage />} />
-                        <Route path="/notifications" element={<NotificationsPage />} />
-                        <Route path="/account" element={<AccountSettingsPage />} />
-                        <Route path="/membership" element={<MembershipPage />} />
-                        <Route path="/history" element={<ViewingHistoryPage />} />
-                        <Route path="/privacy" element={<PrivacyPolicyPage />} />
-                        <Route path="/terms" element={<TermsPage />} />
-                        <Route path="/help" element={<HelpSupportPage />} />
-                        <Route path="/our-key-members" element={<OurKeyMembersPage />} />
-                        <Route path="*" element={<NotFoundPage />} />
-                      </Routes>
-                    </Suspense>
-                  </MainLayout>
-                }
-              />
-            </Routes>
-          </Suspense>
-        </BrowserRouter>
+                {/* Legacy Admin / Studio URLs redirect to the standalone MATINIXX MANAGER app */}
+                <Route path="/studio/*" element={<RedirectToManagerApp targetPath="/manager/videos/movies" />} />
+                <Route path="/admin/*" element={<RedirectToManagerApp targetPath="/manager/revenue/engine" />} />
+
+                {/* Fullscreen Protected Viewer Routes */}
+                <Route
+                  path="/watch/:type/:id"
+                  element={
+                    <ViewerAuthGate>
+                      <VideoPlayerPage />
+                    </ViewerAuthGate>
+                  }
+                />
+                <Route
+                  path="/profiles"
+                  element={
+                    <ViewerAuthGate>
+                      <ProfileSelectionPage />
+                    </ViewerAuthGate>
+                  }
+                />
+
+                {/* Standard Protected Viewer & Platform Shell Routes */}
+                <Route
+                  path="*"
+                  element={
+                    <ViewerAuthGate>
+                      <MainLayout>
+                        <Suspense fallback={<RouteLoadingFallback />}>
+                          <Routes>
+                            <Route path="/" element={<HomePage />} />
+                            <Route path="/movies" element={<BrowseCatalogPage mode="movies" />} />
+                            <Route path="/tv-shows" element={<BrowseCatalogPage mode="tv_shows" />} />
+                            <Route path="/web-series" element={<BrowseCatalogPage mode="web_series" />} />
+                            <Route path="/music" element={<BrowseCatalogPage mode="music" />} />
+                            <Route path="/originals" element={<BrowseCatalogPage mode="originals" />} />
+                            <Route path="/live-tv" element={<LiveTVPage />} />
+                            <Route path="/watch-and-earn" element={<WatchAndEarnPage />} />
+                            <Route path="/analytics" element={<ViewerAnalyticsPage />} />
+                            <Route path="/wallet" element={<WalletPage />} />
+                            <Route path="/advertiser" element={<AdvertiserPortalPage />} />
+                            <Route path="/partner" element={<StrategicPartnerPortalPage />} />
+                            <Route path="/my-list" element={<MyListPage />} />
+                            <Route path="/search" element={<SearchPage />} />
+                            <Route path="/movie/:slug" element={<MovieDetailsPage />} />
+                            <Route path="/series/:slug" element={<SeriesDetailsPage />} />
+                            <Route path="/series/:slug/season/:seasonNumber" element={<SeasonDetailsPage />} />
+                            <Route
+                              path="/series/:slug/season/:seasonNumber/episode/:episodeNumber"
+                              element={<EpisodeDetailsPage />}
+                            />
+                            <Route path="/profiles/manage" element={<ProfileManagementPage />} />
+                            <Route path="/kids" element={<KidsModePage />} />
+                            <Route path="/notifications" element={<NotificationsPage />} />
+                            <Route path="/account" element={<AccountSettingsPage />} />
+                            <Route path="/membership" element={<MembershipPage />} />
+                            <Route path="/history" element={<ViewingHistoryPage />} />
+                            <Route path="/our-key-members" element={<OurKeyMembersPage />} />
+                            <Route path="*" element={<NotFoundPage />} />
+                          </Routes>
+                        </Suspense>
+                      </MainLayout>
+                    </ViewerAuthGate>
+                  }
+                />
+              </Routes>
+            </Suspense>
+          </BrowserRouter>
         </LanguageProvider>
       </AppProvider>
     </ErrorBoundary>

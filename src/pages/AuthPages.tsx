@@ -1,7 +1,7 @@
 import type { ConfirmationResult } from 'firebase/auth';
-import { AlertCircle, CheckCircle2, Globe, Mail, Smartphone } from 'lucide-react';
+import { AlertCircle, CheckCircle2, Copy, Globe, Mail, Play, Smartphone } from 'lucide-react';
 import React, { useEffect, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
   clearPhoneRecaptcha,
   confirmPhoneOtp,
@@ -13,22 +13,28 @@ import {
   signInWithGoogle,
 } from '../authentication/authService';
 import { BrandLogo } from '../components/BrandLogo';
+import { PWAInstallButton } from '../components/PWAInstallButton';
 import { useApp } from '../contexts/AppContext';
 import { useLanguage } from '../contexts/LanguageContext';
+import { hasCompletedLanguageSelection } from '../utilities/languagePreference';
 
 function AuthShell({ title, subtitle, children }: { title: string; subtitle: string; children: React.ReactNode }) {
   const { languageOption, openSwitcher, t } = useLanguage();
   return (
     <div className="min-h-screen bg-[#000000] flex flex-col items-center justify-center px-4 py-16 relative">
-      <button
-        type="button"
-        onClick={openSwitcher}
-        aria-label={`${t('nav.language')}: ${languageOption.label}`}
-        className="absolute top-5 right-5 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/[0.06] border border-[#B8BEC6]/15 hover:border-[#D8006C]/75 text-xs font-semibold text-[#ECEEF0] hover:text-[#FF3B9A] transition-colors cursor-pointer"
-      >
-        <Globe className="w-3.5 h-3.5 text-[#FF3B9A]" />
-        <span>{languageOption.nativeLabel}</span>
-      </button>
+      <div className="absolute top-5 right-5 flex items-center gap-2">
+        <PWAInstallButton compact />
+        <button
+          type="button"
+          data-tv-focusable="true"
+          onClick={openSwitcher}
+          aria-label={`${t('nav.language')}: ${languageOption.label}`}
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/[0.06] border border-[#B8BEC6]/15 hover:border-[#D8006C]/75 text-xs font-semibold text-[#ECEEF0] hover:text-[#FF3B9A] transition-colors cursor-pointer"
+        >
+          <Globe className="w-3.5 h-3.5 text-[#FF3B9A]" />
+          <span>{languageOption.nativeLabel}</span>
+        </button>
+      </div>
       <div className="mb-8">
         <BrandLogo size="lg" />
       </div>
@@ -46,7 +52,8 @@ function AuthShell({ title, subtitle, children }: { title: string; subtitle: str
 
 export function LoginPage() {
   const navigate = useNavigate();
-  const { pushToast } = useApp();
+  const location = useLocation();
+  const { user, isGuestSession, enterGuestMode, authReady, pushToast } = useApp();
   const [authMethod, setAuthMethod] = useState<'email' | 'phone'>('email');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -55,6 +62,37 @@ export function LoginPage() {
   const [phoneConfirmation, setPhoneConfirmation] = useState<ConfirmationResult | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const isUpgradeMode = new URLSearchParams(location.search).get('upgrade') === '1';
+
+  const requestedFrom =
+    typeof (location.state as { from?: string } | null)?.from === 'string' &&
+    (location.state as { from: string }).from !== '/login'
+      ? (location.state as { from: string }).from
+      : '/';
+
+  const routeAfterAuth = (uid: string) => {
+    if (hasCompletedLanguageSelection(uid)) {
+      navigate(requestedFrom, { replace: true });
+    } else {
+      navigate('/select-language', { replace: true, state: { from: requestedFrom } });
+    }
+  };
+
+  useEffect(() => {
+    if (!authReady) return;
+    if (user) {
+      routeAfterAuth(user.uid);
+    } else if (isGuestSession && !isUpgradeMode) {
+      routeAfterAuth('guest');
+    }
+  }, [authReady, user, isGuestSession, isUpgradeMode]);
+
+  const handleGuestLogin = () => {
+    setError(null);
+    enterGuestMode();
+    routeAfterAuth('guest');
+  };
 
   useEffect(() => {
     return () => {
@@ -66,9 +104,9 @@ export function LoginPage() {
     setError(null);
     setLoading(true);
     try {
-      await signInWithGoogle();
+      const signedInUser = await signInWithGoogle();
       pushToast('Signed in with Google', 'success');
-      navigate('/profiles');
+      routeAfterAuth(signedInUser.uid);
     } catch (err) {
       setError(mapFirebaseAuthError(err));
     } finally {
@@ -85,9 +123,9 @@ export function LoginPage() {
     }
     setLoading(true);
     try {
-      await signInWithEmail(email, password);
+      const signedInUser = await signInWithEmail(email, password);
       pushToast('Welcome back to MATINIXX', 'success');
-      navigate('/profiles');
+      routeAfterAuth(signedInUser.uid);
     } catch (err) {
       setError(mapFirebaseAuthError(err));
     } finally {
@@ -120,9 +158,9 @@ export function LoginPage() {
     setError(null);
     setLoading(true);
     try {
-      await confirmPhoneOtp(phoneConfirmation, otpCode);
+      const signedInUser = await confirmPhoneOtp(phoneConfirmation, otpCode);
       pushToast('Signed in with Phone OTP', 'success');
-      navigate('/profiles');
+      routeAfterAuth(signedInUser.uid);
     } catch (err) {
       setError(mapFirebaseAuthError(err));
     } finally {
@@ -135,13 +173,42 @@ export function LoginPage() {
       {error && (
         <div className="flex items-start gap-2.5 p-3.5 rounded-xl bg-rose-500/10 border border-rose-500/30 text-xs text-rose-200 mb-5" role="alert">
           <AlertCircle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
-          <span>{error}</span>
+          <div className="flex-1 space-y-2">
+            <p>{error}</p>
+            {error.includes('Authorized Domains') && typeof window !== 'undefined' && (
+              <button
+                type="button"
+                onClick={() => {
+                  void navigator.clipboard?.writeText(window.location.hostname);
+                  pushToast(`Copied "${window.location.hostname}"`, 'success');
+                }}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-[11px] font-semibold text-white cursor-pointer"
+              >
+                <Copy className="w-3 h-3" />
+                Copy domain: {window.location.hostname}
+              </button>
+            )}
+          </div>
         </div>
       )}
 
       <button
         type="button"
         disabled={loading}
+        data-tv-initial="true"
+        data-tv-focusable="true"
+        data-testid="guest-login-btn"
+        onClick={handleGuestLogin}
+        className="w-full py-3.5 px-4 rounded-xl bg-[#D8006C] text-[#ECEEF0] font-bold text-sm hover:bg-[#F20A7E] transition-colors disabled:opacity-60 cursor-pointer mb-3 flex items-center justify-center gap-2 shadow-lg shadow-[#D8006C]/25"
+      >
+        <Play className="w-4 h-4 fill-current" />
+        <span>Continue as Guest (No Email / Password)</span>
+      </button>
+
+      <button
+        type="button"
+        disabled={loading}
+        data-tv-focusable="true"
         onClick={handleGoogle}
         className="w-full py-3 px-4 rounded-xl bg-white text-[#000000] font-bold text-sm hover:bg-zinc-200 transition-colors disabled:opacity-60 cursor-pointer mb-5"
       >
@@ -221,6 +288,7 @@ export function LoginPage() {
           <button
             type="submit"
             disabled={loading}
+            data-tv-focusable="true"
             className="w-full py-3 rounded-xl bg-[#D8006C] text-[#ECEEF0] font-bold text-sm hover:bg-[#F20A7E] transition-colors disabled:opacity-60 cursor-pointer"
           >
             {loading ? 'Signing in…' : 'Sign In'}
@@ -293,16 +361,18 @@ export function LoginPage() {
 
       <div id="matinixx-phone-recaptcha" />
 
-      <div className="mt-6 pt-5 border-t border-white/10 flex items-center justify-between text-xs text-zinc-400">
+      <div className="mt-6 pt-5 border-t border-white/10 flex flex-col items-center justify-center gap-2 text-xs text-zinc-400">
         <span>
           New to MATINIXX?{' '}
           <Link to="/register" className="text-[#FF3B9A] font-semibold hover:underline">
             Create account
           </Link>
         </span>
-        <Link to="/" className="hover:text-white">
-          Continue as Guest
-        </Link>
+        {isUpgradeMode && isGuestSession && !user && (
+          <Link to="/" className="text-zinc-300 hover:text-white underline underline-offset-4">
+            Return to watching as Guest
+          </Link>
+        )}
       </div>
     </AuthShell>
   );
@@ -310,12 +380,23 @@ export function LoginPage() {
 
 export function RegisterPage() {
   const navigate = useNavigate();
-  const { pushToast } = useApp();
+  const { user, enterGuestMode, authReady, pushToast } = useApp();
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (authReady && user) {
+      navigate(hasCompletedLanguageSelection(user.uid) ? '/' : '/select-language', { replace: true });
+    }
+  }, [authReady, user, navigate]);
+
+  const handleGuestContinue = () => {
+    enterGuestMode();
+    navigate(hasCompletedLanguageSelection('guest') ? '/' : '/select-language', { replace: true });
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -335,8 +416,8 @@ export function RegisterPage() {
     setLoading(true);
     try {
       await registerWithEmail(name, email, password);
-      pushToast('Account created! Please check your inbox to verify your email.', 'success');
-      navigate('/profiles');
+      pushToast('Account created! Choose your preferred language to start watching.', 'success');
+      navigate('/select-language', { replace: true });
     } catch (err) {
       setError(mapFirebaseAuthError(err));
     } finally {
@@ -348,9 +429,9 @@ export function RegisterPage() {
     setError(null);
     setLoading(true);
     try {
-      await signInWithGoogle();
+      const signedInUser = await signInWithGoogle();
       pushToast('Signed in with Google', 'success');
-      navigate('/profiles');
+      navigate(hasCompletedLanguageSelection(signedInUser.uid) ? '/' : '/select-language', { replace: true });
     } catch (err) {
       setError(mapFirebaseAuthError(err));
     } finally {
@@ -370,6 +451,19 @@ export function RegisterPage() {
       <button
         type="button"
         disabled={loading}
+        data-tv-initial="true"
+        data-tv-focusable="true"
+        onClick={handleGuestContinue}
+        className="w-full py-3 px-4 rounded-xl bg-[#D8006C] text-[#ECEEF0] font-bold text-sm hover:bg-[#F20A7E] transition-colors disabled:opacity-60 cursor-pointer mb-3 flex items-center justify-center gap-2"
+      >
+        <Play className="w-4 h-4 fill-current" />
+        <span>Continue as Guest (No Email / Password)</span>
+      </button>
+
+      <button
+        type="button"
+        disabled={loading}
+        data-tv-focusable="true"
         onClick={handleGoogle}
         className="w-full py-3 px-4 rounded-xl bg-white text-[#000000] font-bold text-sm hover:bg-zinc-200 transition-colors disabled:opacity-60 cursor-pointer mb-5"
       >

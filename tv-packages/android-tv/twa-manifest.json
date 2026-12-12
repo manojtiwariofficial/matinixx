@@ -1,0 +1,64 @@
+{
+  "packageId": "com.matinixx.tv",
+  "host": "www.matinixx.com",
+  "name": "MATINIXX",
+  "launcherName": "MATINIXX",
+  "display": "fullscreen",
+  "themeColor": "#000000",
+  "themeColorDark": "#000000",
+  "navigationColor": "#000000",
+  "navigationColorDark": "#000000",
+  "navigationDividerColor": "#000000",
+  "navigationDividerColorDark": "#000000",
+  "backgroundColor": "#000000",
+  "enableNotifications": true,
+  "startUrl": "/",
+  "iconUrl": "https://www.matinixx.com/pwa-512x512.png",
+  "maskableIconUrl": "https://www.matinixx.com/pwa-maskable-512x512.png",
+  "monochromeIconUrl": "https://www.matinixx.com/pwa-512x512.png",
+  "splashScreenFadeOutDuration": 300,
+  "signingKey": {
+    "path": "./android.keystore",
+    "alias": "matinixx"
+  },
+  "appVersionName": "1.0.0",
+  "appVersionCode": 1,
+  "shortcuts": [
+    {
+      "name": "Movies",
+      "shortName": "Movies",
+      "url": "https://www.matinixx.com/movies",
+      "chosenIconUrl": "https://www.matinixx.com/pwa-192x192.png"
+    },
+    {
+      "name": "Live TV",
+      "shortName": "Live TV",
+      "url": "https://www.matinixx.com/live-tv",
+      "chosenIconUrl": "https://www.matinixx.com/pwa-192x192.png"
+    }
+  ],
+  "generatorApp": "bubblewrap-cli",
+  "webManifestUrl": "https://www.matinixx.com/manifest.webmanifest",
+  "fallbackType": "customtabs",
+  "features": {
+    "playBilling": {
+      "enabled": false
+    }
+  },
+  "alphaDependencies": {
+    "enabled": false
+  },
+  "enableSiteSettingsShortcut": false,
+  "isChromeOSOnly": false,
+  "isMetaQuest": false,
+  "fullScopeUrl": "https://www.matinixx.com/",
+  "minSdkVersion": 21,
+  "orientation": "landscape",
+  "fingerprints": [],
+  "additionalTrustedOrigins": [
+    "https://matinixx.netlify.app"
+  ],
+  "retainedBundles": [],
+  "appVersion": "1.0.0",
+  "tvBannerUrl": "https://www.matinixx.com/tv-banner-320x180.png"
+}

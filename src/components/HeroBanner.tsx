@@ -1,12 +1,20 @@
-import { Check, ChevronLeft, ChevronRight, Info, Play, Plus } from 'lucide-react';
+import Hls from 'hls.js';
+import { Check, ChevronLeft, ChevronRight, Info, Play, Plus, Volume2, VolumeX } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useApp } from '../contexts/AppContext';
 import { useLanguage } from '../contexts/LanguageContext';
-import type { ContentItem, HeroBannerItem } from '../types/ott';
+import { playbackService } from '../services/userDataService';
+import type { ContentItem, HeroBannerItem, PlaybackAuthorization } from '../types/ott';
+import { requestImmediateFullscreen } from '../utilities/fullscreenHelper';
 import {
+  HERO_POSTER_HOLD_MS,
+  buildHeroEmbedAutoplayUrl,
+  getNextHeroIndex,
   mergeDashboardSelectionIntoHeroSlides,
+  resolveHeroPreviewSource,
   resolveHeroPrimaryPlaybackAction,
+  shouldAdvanceHeroPreview,
 } from '../utilities/heroPreviewLogic';
 import { formatRuntime, formatTimecode, getContentRoute } from '../utilities/ottLogic';
 import { CinemaArtwork } from './CinemaArtwork';
@@ -30,7 +38,7 @@ export function HeroBanner({
   focusTrigger = 0,
 }: HeroBannerProps) {
   const navigate = useNavigate();
-  const { isInWatchlist, toggleWatchlist, continueWatching } = useApp();
+  const { isInWatchlist, toggleWatchlist, continueWatching, activeProfile, kidsMode } = useApp();
   const { t } = useLanguage();
 
   const merged = useMemo(
@@ -40,12 +48,22 @@ export function HeroBanner({
 
   const displaySlides = merged.slides;
   const [activeIndex, setActiveIndex] = useState(0);
+  const [previewPhase, setPreviewPhase] = useState<'poster' | 'playing'>('poster');
+  const [previewAuth, setPreviewAuth] = useState<PlaybackAuthorization | null>(null);
+  const [useEmbedPreview, setUseEmbedPreview] = useState(false);
+  const [videoReady, setVideoReady] = useState(false);
+  const [isMuted, setIsMuted] = useState(true);
+  const [isHeroVisible, setIsHeroVisible] = useState(true);
 
+  const sectionRef = useRef<HTMLElement | null>(null);
   const rowRef = useRef<HTMLDivElement | null>(null);
   const activeCardRef = useRef<HTMLButtonElement | null>(null);
   const primaryPlayBtnRef = useRef<HTMLButtonElement | null>(null);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const hlsRef = useRef<Hls | null>(null);
+  const hasAdvancedRef = useRef<boolean>(false);
 
-  // Sync activeIndex whenever a user selects or loads a dashboard card into the Hero
+  // Sync activeIndex whenever a viewer selects a video card to load into the Hero
   useEffect(() => {
     if (selectedContent) {
       setActiveIndex(merged.activeIndex);
@@ -61,9 +79,26 @@ export function HeroBanner({
     return () => window.cancelAnimationFrame(rafId);
   }, [focusTrigger]);
 
+  // Pause Hero trailer if the viewer scrolls well below the Hero fold
+  useEffect(() => {
+    const el = sectionRef.current;
+    if (!el || typeof IntersectionObserver === 'undefined') return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const entry = entries[0];
+        setIsHeroVisible(Boolean(entry && entry.intersectionRatio >= 0.25));
+      },
+      { threshold: [0, 0.25, 0.5] }
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
   const safeIndex = displaySlides.length > 0 ? activeIndex % displaySlides.length : 0;
   const current = displaySlides[safeIndex];
   const item = current?.content;
+
+  const previewPlan = useMemo(() => (item ? resolveHeroPreviewSource(item) : null), [item]);
 
   const activeContinueEntry = useMemo(
     () => (item ? continueWatching.find((c) => c.contentId === item.id) ?? null : null),
@@ -75,18 +110,27 @@ export function HeroBanner({
     [item, activeContinueEntry]
   );
 
+  const advanceToNextHero = useCallback(() => {
+    if (displaySlides.length <= 1 || hasAdvancedRef.current) return;
+    hasAdvancedRef.current = true;
+    setActiveIndex((prev) => getNextHeroIndex(prev, displaySlides.length));
+  }, [displaySlides.length]);
+
   const handlePrev = useCallback(() => {
     if (displaySlides.length <= 1) return;
+    hasAdvancedRef.current = false;
     setActiveIndex((prev) => (prev - 1 + displaySlides.length) % displaySlides.length);
   }, [displaySlides.length]);
 
   const handleNext = useCallback(() => {
     if (displaySlides.length <= 1) return;
-    setActiveIndex((prev) => (prev + 1) % displaySlides.length);
+    hasAdvancedRef.current = false;
+    setActiveIndex((prev) => getNextHeroIndex(prev, displaySlides.length));
   }, [displaySlides.length]);
 
   const handleSelectRowCard = useCallback(
     (idx: number) => {
+      hasAdvancedRef.current = false;
       setActiveIndex(idx);
       const chosen = displaySlides[idx]?.content;
       if (chosen && onSelectContent && selectedContent && chosen.id !== selectedContent.id) {
@@ -95,6 +139,241 @@ export function HeroBanner({
     },
     [displaySlides, onSelectContent, selectedContent]
   );
+
+  // Step 1: Whenever active Hero title changes, show poster for exactly 2 seconds,
+  // while authorizing the trailer/preview stream in the background.
+  useEffect(() => {
+    if (!item || !previewPlan) return;
+
+    let cancelled = false;
+    hasAdvancedRef.current = false;
+    setPreviewPhase('poster');
+    setPreviewAuth(null);
+    setUseEmbedPreview(false);
+    setVideoReady(false);
+
+    const posterHoldTimer = window.setTimeout(() => {
+      if (!cancelled) {
+        setPreviewPhase('playing');
+      }
+    }, HERO_POSTER_HOLD_MS);
+
+    playbackService
+      .authorizePlayback({
+        contentId: item.id,
+        profileId: activeProfile.id,
+        streamRef: previewPlan.streamRef,
+        bunnyVideoId: previewPlan.bunnyVideoId,
+        certification: item.certification,
+        profileMaxCertification: activeProfile.maxCertification,
+        isKidsProfile: kidsMode,
+        isLive: false,
+      })
+      .then((res) => {
+        if (!cancelled) {
+          setPreviewAuth(res);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setPreviewAuth(null);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(posterHoldTimer);
+    };
+  }, [
+    item?.id,
+    focusTrigger,
+    previewPlan?.streamRef,
+    previewPlan?.bunnyVideoId,
+    activeProfile.id,
+    activeProfile.maxCertification,
+    kidsMode,
+  ]);
+
+  // Step 2: Attach HLS / MP4 preview stream once 2-second poster hold completes
+  useEffect(() => {
+    if (previewPhase !== 'playing' || !previewAuth || useEmbedPreview) return;
+    const video = videoRef.current;
+    if (!video) return;
+
+    let destroyed = false;
+    let hlsStatus: number | null = null;
+    video.muted = isMuted;
+    video.playsInline = true;
+
+    const triggerEmbedOrAdvance = () => {
+      if (destroyed) return;
+      if (previewAuth.provider === 'bunny_stream' && previewAuth.embedUrl) {
+        setUseEmbedPreview(true);
+        setVideoReady(true);
+        return;
+      }
+      setVideoReady(false);
+    };
+
+    const startPlayback = () => {
+      if (destroyed || !video) return;
+      if (!isHeroVisible || document.visibilityState === 'hidden') return;
+      video
+        .play()
+        .then(() => {
+          if (!destroyed) setVideoReady(true);
+        })
+        .catch(() => {
+          // Ensure muted autoplay retry if unmuted play was rejected by browser policy
+          video.muted = true;
+          setIsMuted(true);
+          video
+            .play()
+            .then(() => {
+              if (!destroyed) setVideoReady(true);
+            })
+            .catch(() => triggerEmbedOrAdvance());
+        });
+    };
+
+    const onCanPlay = () => {
+      if (!destroyed) startPlayback();
+    };
+    video.addEventListener('canplay', onCanPlay);
+
+    if (previewAuth.hlsUrl && Hls.isSupported()) {
+      const hls = new Hls({
+        enableWorker: true,
+        maxBufferLength: 16,
+      });
+      hlsRef.current = hls;
+      hls.loadSource(previewAuth.hlsUrl);
+      hls.attachMedia(video);
+
+      hls.on(Hls.Events.MANIFEST_PARSED, () => {
+        if (!destroyed) startPlayback();
+      });
+
+      hls.on(Hls.Events.ERROR, (_evt, data) => {
+        if (data.response && typeof data.response.code === 'number') {
+          hlsStatus = data.response.code;
+        }
+        if (!data.fatal) return;
+        if (hlsStatus === 403 && previewAuth.provider === 'bunny_stream' && previewAuth.embedUrl) {
+          hls.destroy();
+          hlsRef.current = null;
+          triggerEmbedOrAdvance();
+          return;
+        }
+        if (previewAuth.mp4Url) {
+          hls.destroy();
+          hlsRef.current = null;
+          video.src = previewAuth.mp4Url;
+          video.load();
+          startPlayback();
+        } else {
+          triggerEmbedOrAdvance();
+        }
+      });
+    } else if (previewAuth.hlsUrl && video.canPlayType('application/vnd.apple.mpegurl')) {
+      video.src = previewAuth.hlsUrl;
+      video.onerror = () => triggerEmbedOrAdvance();
+      startPlayback();
+    } else if (previewAuth.mp4Url) {
+      video.src = previewAuth.mp4Url;
+      video.onerror = () => triggerEmbedOrAdvance();
+      startPlayback();
+    } else {
+      triggerEmbedOrAdvance();
+    }
+
+    return () => {
+      destroyed = true;
+      video.removeEventListener('canplay', onCanPlay);
+      if (hlsRef.current) {
+        hlsRef.current.destroy();
+        hlsRef.current = null;
+      }
+      video.pause();
+      video.removeAttribute('src');
+      video.load();
+    };
+  }, [previewPhase, previewAuth, useEmbedPreview, isHeroVisible]);
+
+  // Sync mute state to active HTML5 video element
+  useEffect(() => {
+    if (videoRef.current) {
+      videoRef.current.muted = isMuted;
+    }
+  }, [isMuted]);
+
+  // Pause/resume Hero video on scroll visibility & browser tab switches
+  useEffect(() => {
+    const syncVisibility = () => {
+      const video = videoRef.current;
+      if (!video || previewPhase !== 'playing' || useEmbedPreview) return;
+      if (document.visibilityState === 'hidden' || !isHeroVisible) {
+        if (!video.paused) video.pause();
+      } else if (videoReady && video.paused) {
+        video.play().catch(() => {});
+      }
+    };
+    syncVisibility();
+    document.addEventListener('visibilitychange', syncVisibility);
+    return () => document.removeEventListener('visibilitychange', syncVisibility);
+  }, [isHeroVisible, previewPhase, useEmbedPreview, videoReady]);
+
+  // Step 3: Listen to Bunny Embed Player.js postMessage events so embed trailers also auto-advance cleanly
+  useEffect(() => {
+    if (previewPhase !== 'playing' || !useEmbedPreview || !previewAuth?.embedUrl || !previewPlan) return;
+    const handleEmbedMessage = (event: MessageEvent) => {
+      if (event.origin !== 'https://iframe.mediadelivery.net') return;
+      try {
+        const payload = typeof event.data === 'string' ? JSON.parse(event.data) : event.data;
+        if (!payload || typeof payload !== 'object') return;
+        const evtName = String(payload.event || '');
+        if (evtName === 'ended') {
+          advanceToNextHero();
+          return;
+        }
+        if (evtName === 'timeupdate' && payload.value && typeof payload.value === 'object') {
+          const secs = Number(payload.value.seconds);
+          if (
+            shouldAdvanceHeroPreview({
+              currentTimeSeconds: secs,
+              maxDurationSeconds: previewPlan.maxDurationSeconds,
+              ended: false,
+            })
+          ) {
+            advanceToNextHero();
+          }
+        }
+      } catch {
+        // Ignore non-JSON iframe events
+      }
+    };
+    window.addEventListener('message', handleEmbedMessage);
+    return () => window.removeEventListener('message', handleEmbedMessage);
+  }, [previewPhase, useEmbedPreview, previewAuth?.embedUrl, previewPlan, advanceToNextHero]);
+
+  // Safety auto-advance timer for 90s embed clips or unreachable preview streams
+  useEffect(() => {
+    if (previewPhase !== 'playing' || displaySlides.length <= 1) return;
+    if (useEmbedPreview && previewPlan?.maxDurationSeconds) {
+      const capTimer = window.setTimeout(() => {
+        advanceToNextHero();
+      }, previewPlan.maxDurationSeconds * 1000);
+      return () => window.clearTimeout(capTimer);
+    }
+    if (!previewAuth) {
+      // No playable preview source available -> hold poster briefly then move to next Hero slide
+      const fallbackAdvance = window.setTimeout(() => {
+        advanceToNextHero();
+      }, 12000);
+      return () => window.clearTimeout(fallbackAdvance);
+    }
+    return undefined;
+  }, [previewPhase, useEmbedPreview, previewAuth, previewPlan?.maxDurationSeconds, displaySlides.length, advanceToNextHero]);
 
   // Keep active vertical card smoothly scrolled into view inside the single horizontal row
   useEffect(() => {
@@ -105,25 +384,35 @@ export function HeroBanner({
     container.scrollTo({ left: Math.max(0, targetLeft), behavior: 'smooth' });
   }, [safeIndex, item?.id]);
 
-  if (!current || !item || !primaryAction) return null;
+  if (!current || !item || !primaryAction || !previewPlan) return null;
 
   const saved = isInWatchlist(item.id);
   const detailsRoute = getContentRoute(item);
   const trailerRoute = `/watch/trailer/${item.id}`;
   const isResumeMode = primaryAction.mode === 'resume';
   const resumeLabel = formatTimecode(primaryAction.resumeSeconds);
+  const embedPreviewSrc =
+    useEmbedPreview && previewAuth?.embedUrl ? buildHeroEmbedAutoplayUrl(previewAuth.embedUrl, isMuted) : null;
+
+  const handleOpenFullscreenWatch = (targetRoute: string) => {
+    void requestImmediateFullscreen(document.documentElement);
+    navigate(targetRoute);
+  };
 
   return (
     <section
+      ref={sectionRef}
       className="relative w-full min-h-[540px] sm:min-h-[560px] md:min-h-[520px] md:aspect-[16/6] xl:aspect-[21/9] max-h-[680px] flex flex-col justify-end overflow-hidden bg-[#000000] pt-20 pb-7 lg:pb-9"
       aria-label="Featured Hero Banner"
       data-active-hero-id={item.id}
       data-active-hero-title={item.title}
-      data-hero-autoplay="false"
+      data-hero-autoplay="true"
+      data-hero-preview-phase={previewPhase}
+      data-hero-poster-hold-ms={HERO_POSTER_HOLD_MS}
       data-hero-aspect="16:6 / 21:9"
       data-hero-mode={primaryAction.mode}
     >
-      {/* Clean, Full-Clarity Hero Spotlight Artwork (No Autoplay — video plays only when clicked) */}
+      {/* Hero Poster (Visible for 2 seconds) -> Seamless Autoplay Trailer Backdrop */}
       <div className="absolute inset-0 z-0 overflow-hidden bg-[#000000]">
         <CinemaArtwork
           key={item.id}
@@ -134,8 +423,51 @@ export function HeroBanner({
           motif={item.artMotif}
           variant="backdrop"
           eager
-          className="transition-opacity duration-500"
+          className={`transition-opacity duration-700 ${
+            previewPhase === 'playing' && videoReady ? 'opacity-20' : 'opacity-100'
+          }`}
         />
+
+        {/* Inline Autoplay Trailer Video (Starts right after 2-second poster visibility) */}
+        {previewPhase === 'playing' && !useEmbedPreview && (
+          <video
+            key={`hero-video-${item.id}`}
+            ref={videoRef}
+            autoPlay
+            muted={isMuted}
+            playsInline
+            poster={item.bannerUrl || item.posterUrl}
+            onTimeUpdate={(e) => {
+              const vid = e.currentTarget;
+              if (
+                shouldAdvanceHeroPreview({
+                  currentTimeSeconds: vid.currentTime,
+                  maxDurationSeconds: previewPlan.maxDurationSeconds,
+                  ended: false,
+                })
+              ) {
+                advanceToNextHero();
+              }
+            }}
+            onEnded={() => advanceToNextHero()}
+            className={`absolute inset-0 w-full h-full object-cover transition-opacity duration-700 ${
+              videoReady ? 'opacity-100' : 'opacity-0'
+            }`}
+          />
+        )}
+
+        {/* Signed Bunny Stream Embed Autoplay Fallback (when direct HLS returns HTTP 403) */}
+        {previewPhase === 'playing' && embedPreviewSrc && (
+          <iframe
+            key={`hero-embed-${item.id}-${isMuted ? 'm' : 'u'}`}
+            src={embedPreviewSrc}
+            title={`${item.title} trailer preview`}
+            tabIndex={-1}
+            aria-hidden="true"
+            allow="accelerometer; gyroscope; autoplay; encrypted-media; picture-in-picture"
+            className="absolute inset-0 w-full h-full border-0 pointer-events-none scale-[1.06]"
+          />
+        )}
 
         {/* Localized Dark Shade ONLY on Bottom-Left Text Side — keeping center, upper & right Hero clear */}
         <div
@@ -174,6 +506,14 @@ export function HeroBanner({
             <span>{current.banner.badgeText || 'MATINIXX Original Premiere'}</span>
             <span className="text-[#B8BEC6]/55" aria-hidden="true">·</span>
             <span className="text-[#ECEEF0] font-medium">{item.videoQuality}</span>
+            <span className="text-[#B8BEC6]/55" aria-hidden="true">·</span>
+            <span className="text-[#ECEEF0]/90 font-medium">{item.language}</span>
+            {previewPhase === 'playing' && videoReady && (
+              <>
+                <span className="text-[#B8BEC6]/55" aria-hidden="true">·</span>
+                <span className="text-[#FF3B9A] font-semibold">{previewPlan.label}</span>
+              </>
+            )}
           </div>
 
           <h1 className="font-display text-3xl sm:text-4xl lg:text-5xl xl:text-[54px] font-bold text-[#ECEEF0] tracking-tight leading-[1.06] mb-3 drop-shadow-[0_2px_12px_rgba(0,0,0,0.85)]">
@@ -228,7 +568,7 @@ export function HeroBanner({
             </div>
           )}
 
-          {/* Primary Action Buttons — Video plays ONLY when explicitly clicked in Hero */}
+          {/* Primary Action Buttons — Play immediately opens Fullscreen Player */}
           <div className="flex flex-wrap items-center gap-2 sm:gap-2.5">
             <button
               ref={primaryPlayBtnRef}
@@ -238,7 +578,7 @@ export function HeroBanner({
               data-testid="hero-primary-play-btn"
               data-hero-action={primaryAction.mode}
               data-resume-seconds={primaryAction.resumeSeconds}
-              onClick={() => navigate(primaryAction.watchRoute)}
+              onClick={() => handleOpenFullscreenWatch(primaryAction.watchRoute)}
               aria-label={isResumeMode ? `Resume ${item.title} from ${resumeLabel}` : `Play ${item.title}`}
               className="inline-flex items-center justify-center gap-2 px-5 sm:px-6 py-2.5 sm:py-3 rounded-lg bg-[#D8006C] text-[#ECEEF0] font-bold text-sm hover:bg-[#F20A7E] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#ECEEF0] transition-colors whitespace-nowrap shrink-0 cursor-pointer shadow-lg shadow-black/50 tabular-nums"
             >
@@ -249,7 +589,7 @@ export function HeroBanner({
             <button
               type="button"
               data-tv-focusable="true"
-              onClick={() => navigate(trailerRoute)}
+              onClick={() => handleOpenFullscreenWatch(trailerRoute)}
               className="inline-flex items-center justify-center gap-2 px-4 sm:px-5 py-2.5 sm:py-3 rounded-lg bg-[#000000]/75 border border-[#B8BEC6]/30 text-[#ECEEF0] font-semibold text-sm hover:bg-[#D8006C] hover:border-[#D8006C] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               {t('hero.watchTrailer')}
@@ -286,8 +626,18 @@ export function HeroBanner({
           aria-label="Hero Featured Cards Row"
           className="w-full lg:w-auto lg:max-w-[54%] flex flex-col items-end min-w-0"
         >
-          {/* Compact Left/Right Row Controls & Slide Counter */}
+          {/* Compact Trailer Mute Toggle, Left/Right Row Controls & Slide Counter */}
           <div className="flex items-center justify-end gap-2 mb-2.5">
+            <button
+              type="button"
+              data-tv-focusable="true"
+              onClick={() => setIsMuted((prev) => !prev)}
+              aria-label={isMuted ? 'Unmute Hero trailer preview' : 'Mute Hero trailer preview'}
+              className="inline-flex items-center gap-1.5 px-2.5 h-8 rounded-lg bg-[#000000]/75 border border-[#B8BEC6]/25 text-xs font-semibold text-[#ECEEF0] hover:bg-[#D8006C] hover:border-[#D8006C] transition-colors cursor-pointer"
+            >
+              {isMuted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
+              <span className="hidden sm:inline">{isMuted ? t('hero.previewMuted') : t('hero.previewAudioOn')}</span>
+            </button>
             <span className="px-2.5 py-1 rounded-lg bg-[#000000]/75 border border-[#B8BEC6]/25 text-xs font-semibold text-[#ECEEF0] tabular-nums">
               {safeIndex + 1} / {displaySlides.length}
             </span>
@@ -314,8 +664,9 @@ export function HeroBanner({
           {/* Strictly ONE Single Horizontal Row of Vertical 2:3 Cards */}
           <div
             ref={rowRef}
+            data-tv-row="true"
             data-testid="hero-single-row-cards"
-            className="flex flex-row flex-nowrap items-end justify-start gap-2.5 sm:gap-3 overflow-x-auto no-scrollbar w-fit max-w-full ml-auto py-1.5 px-1"
+            className="flex flex-row flex-nowrap items-end justify-start gap-2.5 sm:gap-3 overflow-x-auto no-scrollbar w-fit max-w-full ml-auto py-2 px-1.5"
           >
             {displaySlides.map((slide, idx) => {
               const isActive = idx === safeIndex;
@@ -326,7 +677,6 @@ export function HeroBanner({
                   type="button"
                   data-tv-focusable="true"
                   onClick={() => handleSelectRowCard(idx)}
-                  onFocus={() => handleSelectRowCard(idx)}
                   aria-label={`Select ${slide.content.title}`}
                   aria-pressed={isActive}
                   className={`relative shrink-0 rounded-xl overflow-hidden text-left transition-all duration-200 cursor-pointer aspect-[2/3] ${

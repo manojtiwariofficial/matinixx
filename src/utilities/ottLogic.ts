@@ -247,7 +247,7 @@ export function getPersonalizedRecommendations(
   history: WatchHistoryEntry[],
   continueWatching: ContinueWatchingEntry[],
   ratings: RatingEntry[],
-  preferredLanguage: string,
+  preferredLanguage: string | string[],
   searchHistory: string[],
   maxCount = 12
 ): ContentItem[] {
@@ -277,6 +277,11 @@ export function getPersonalizedRecommendations(
   }
 
   const lowerSearches = searchHistory.map((s) => s.toLowerCase());
+  const preferredLangSet = new Set(
+    (Array.isArray(preferredLanguage) ? preferredLanguage : [preferredLanguage])
+      .map((l) => (l || '').trim().toLowerCase())
+      .filter(Boolean)
+  );
 
   return catalog
     .filter((item) => item.status === 'published' && !dislikedIds.has(item.id))
@@ -285,7 +290,10 @@ export function getPersonalizedRecommendations(
       for (const g of item.genres) {
         score += genreWeights.get(g) ?? 0;
       }
-      if (item.language === preferredLanguage || item.audioLanguages.includes(preferredLanguage)) {
+      if (
+        preferredLangSet.has(item.language.trim().toLowerCase()) ||
+        item.audioLanguages.some((lang) => preferredLangSet.has(lang.trim().toLowerCase()))
+      ) {
         score += 3;
       }
       if (item.isNewRelease) score += 1.5;

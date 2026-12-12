@@ -5,6 +5,7 @@ import { CinemaArtwork } from '../components/CinemaArtwork';
 import { ShareModal } from '../components/ShareModal';
 import { useApp } from '../contexts/AppContext';
 import { episodeService } from '../services/catalogService';
+import { requestImmediateFullscreen } from '../utilities/fullscreenHelper';
 import { formatRuntime } from '../utilities/ottLogic';
 
 export function EpisodeDetailsPage() {
@@ -73,7 +74,10 @@ export function EpisodeDetailsPage() {
           <div className="flex flex-wrap items-center gap-3">
             <button
               type="button"
-              onClick={() => navigate(`/watch/episode/${episode.id}`)}
+              onClick={() => {
+                void requestImmediateFullscreen(document.documentElement);
+                navigate(`/watch/episode/${episode.id}`);
+              }}
               className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-[#D8006C] text-[#ECEEF0] font-bold text-sm hover:bg-[#F20A7E] cursor-pointer"
             >
               <Play className="w-4 h-4 fill-current" />

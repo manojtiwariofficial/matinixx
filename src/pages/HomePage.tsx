@@ -7,6 +7,12 @@ import { useApp } from '../contexts/AppContext';
 import { useLanguage } from '../contexts/LanguageContext';
 import { bannerService } from '../services/catalogService';
 import type { ContentItem, ContinueWatchingEntry } from '../types/ott';
+import {
+  formatSelectedLanguagesLabel,
+  getLanguageMatchScore,
+  prioritizeCatalogByLanguage,
+  prioritizeHeroSlidesByLanguage,
+} from '../utilities/languagePreference';
 import { getTopTenItems, type OttCardVariant } from '../utilities/ottCardStandards';
 import { getPersonalizedRecommendations, getSimilarContent } from '../utilities/ottLogic';
 
@@ -28,17 +34,14 @@ export function HomePage() {
     watchHistory,
     ratings,
     preferences,
+    contentLanguages,
     activeProfile,
   } = useApp();
-  const { t, languageOption } = useLanguage();
+  const { t } = useLanguage();
   const [searchParams] = useSearchParams();
   const [selectedHeroContent, setSelectedHeroContent] = useState<ContentItem | null>(null);
   const [heroFocusNonce, setHeroFocusNonce] = useState(0);
   const lastHeroQueryRef = useRef<string | null>(null);
-
-  const handleDashboardPreviewSelect = useCallback((item: ContentItem) => {
-    setSelectedHeroContent((prev) => (prev?.id === item.id ? prev : item));
-  }, []);
 
   const handleLoadCardToHero = useCallback((item: ContentItem) => {
     setSelectedHeroContent(item);
@@ -60,10 +63,27 @@ export function HomePage() {
     }
   }, [heroQueryId, catalog]);
 
+  const preferredLangs = useMemo(
+    () => (contentLanguages.length > 0 ? contentLanguages : [preferences.preferredLanguage || 'Hindi']),
+    [contentLanguages, preferences.preferredLanguage]
+  );
+  const primaryContentLang = preferredLangs[0] || 'Hindi';
+  const preferredLangsLabel = useMemo(
+    () => formatSelectedLanguagesLabel(preferredLangs, 3),
+    [preferredLangs]
+  );
+
+  const prioritizedCatalog = useMemo(
+    () => prioritizeCatalogByLanguage(catalog, preferredLangs),
+    [catalog, preferredLangs]
+  );
+
   const heroSlides = useMemo(() => {
-    const resolved = bannerService.resolveHeroItems(banners, catalog);
-    if (resolved.length > 0) return resolved;
-    return catalog.slice(0, 6).map((content, idx) => ({
+    const resolved = bannerService.resolveHeroItems(banners, prioritizedCatalog);
+    if (resolved.length > 0) {
+      return prioritizeHeroSlidesByLanguage(resolved, preferredLangs);
+    }
+    return prioritizedCatalog.slice(0, 6).map((content, idx) => ({
       banner: {
         id: `auto_${content.id}`,
         contentId: content.id,
@@ -73,9 +93,12 @@ export function HomePage() {
       },
       content,
     }));
-  }, [banners, catalog]);
+  }, [banners, prioritizedCatalog, preferredLangs]);
 
-  const topTenItems = useMemo(() => getTopTenItems(catalog, 10), [catalog]);
+  const topTenItems = useMemo(
+    () => prioritizeCatalogByLanguage(getTopTenItems(prioritizedCatalog, 10), preferredLangs),
+    [prioritizedCatalog, preferredLangs]
+  );
 
   const continueMap = useMemo(() => {
     const map = new Map<string, ContinueWatchingEntry>();
@@ -102,24 +125,18 @@ export function HomePage() {
     [watchHistory, catalog]
   );
 
-  const preferredLang =
-    preferences.preferredLanguage ||
-    languageOption.catalogLanguage ||
-    activeProfile.preferredLanguage ||
-    'Hindi';
-
   const recommendedItems = useMemo(
     () =>
       getPersonalizedRecommendations(
-        catalog,
+        prioritizedCatalog,
         watchHistory,
         continueWatching,
         ratings,
-        preferredLang,
+        preferredLangs,
         preferences.searchHistory,
         12
       ),
-    [catalog, watchHistory, continueWatching, ratings, preferredLang, preferences.searchHistory]
+    [prioritizedCatalog, watchHistory, continueWatching, ratings, preferredLangs, preferences.searchHistory]
   );
 
   const becauseYouWatched = useMemo(() => {
@@ -127,121 +144,139 @@ export function HomePage() {
     if (!latest) return null;
     const source = catalog.find((c) => c.id === latest.contentId);
     if (!source) return null;
-    const similar = getSimilarContent(source, catalog, 8);
+    const similar = prioritizeCatalogByLanguage(getSimilarContent(source, catalog, 8), preferredLangs);
     if (similar.length === 0) return null;
     return { title: `Because You Watched ${source.title}`, items: similar };
-  }, [watchHistory, catalog]);
+  }, [watchHistory, catalog, preferredLangs]);
 
   const rows = useMemo<HomeRowConfig[]>(() => {
-    const movies = catalog.filter((i) => i.contentType !== 'web_series' && i.contentType !== 'tv_show');
-    const series = catalog.filter((i) => i.contentType === 'web_series' || i.contentType === 'tv_show');
-    const music = catalog.filter(
+    const movies = prioritizedCatalog.filter((i) => i.contentType !== 'web_series' && i.contentType !== 'tv_show');
+    const series = prioritizedCatalog.filter((i) => i.contentType === 'web_series' || i.contentType === 'tv_show');
+    const music = prioritizedCatalog.filter(
       (i) => i.contentType === 'music_video' || i.genres.some((g) => g.toLowerCase().includes('music'))
     );
-    const shortPreviews = catalog.filter((i) => Boolean(i.trailerStreamRef || i.trailerBunnyVideoId || (i.promos && i.promos.length > 0)));
-    const byGenre = (g: string) => catalog.filter((i) => i.genres.includes(g));
+    const shortPreviews = prioritizedCatalog.filter((i) =>
+      Boolean(i.trailerStreamRef || i.trailerBunnyVideoId || (i.promos && i.promos.length > 0))
+    );
+    const byGenre = (g: string) => prioritizedCatalog.filter((i) => i.genres.includes(g));
+    const preferredLanguageItems = prioritizedCatalog.filter((i) => getLanguageMatchScore(i, preferredLangs) <= 1);
 
     return [
-      // 1. MATINIXX Top 10 (Netflix-style 1 to 10 numerals + 2:3 Vertical Posters)
+      // 1. MATINIXX Top 10 (Netflix-style 1 to 10 numerals + 2:3 Vertical Posters, preferred languages first)
       {
         title: 'Top 10 on MATINIXX Today',
-        subtitle: 'Most watched movies, originals & series ranked #1 to #10',
+        subtitle: `Prioritized for ${preferredLangsLabel} · Most watched movies, originals & series`,
         items: topTenItems,
         seeAllTo: '/movies?sort=popular',
         variant: 'top10',
       },
-      // 2. Vertical Poster (2:3) — Trending Movies & Series
+      // 2. Viewer Preferred Video Content Languages Spotlight right at the top
+      ...(preferredLanguageItems.length > 0
+        ? [
+            {
+              title: `${t('home.trendingIn')} ${preferredLangsLabel}`,
+              subtitle: `Curated cinema & shows matching your selected video languages`,
+              items: preferredLanguageItems,
+              seeAllTo:
+                preferredLangs.length === 1
+                  ? `/movies?language=${encodeURIComponent(primaryContentLang)}`
+                  : '/movies',
+              variant: 'poster' as const,
+            },
+          ]
+        : []),
+      // 3. Vertical Poster (2:3) — Trending Movies & Series
       {
         title: t('home.trendingNow'),
-        items: catalog.filter((i) => i.isTrending),
+        items: prioritizedCatalog.filter((i) => i.isTrending),
         seeAllTo: '/movies?sort=popular',
         variant: 'poster',
       },
-      // 3. Vertical Short / Clip (9:16) — Trailers & Vertical Previews
+      // 4. Vertical Short / Clip (9:16) — Trailers & Vertical Previews
       {
         title: 'Trailers & Vertical Shorts',
-        subtitle: 'Tap any 9:16 vertical clip to watch the official preview',
-        items: (shortPreviews.length > 0 ? shortPreviews : catalog).slice(0, 10),
+        subtitle: 'Tap any 9:16 vertical clip to load its trailer in the Hero',
+        items: (shortPreviews.length > 0 ? shortPreviews : prioritizedCatalog).slice(0, 10),
         seeAllTo: '/movies?sort=recent',
         variant: 'short',
       },
-      // 4. Square Card (1:1) — Music Videos, Audio & Live Spotlights
+      // 5. Square Card (1:1) — Music Videos, Audio & Live Spotlights
       {
         title: t('home.musicVideos'),
         subtitle: 'Square album covers, music videos & live studio sessions',
-        items: music.length > 0 ? music : catalog.slice(0, 8),
+        items: music.length > 0 ? music : prioritizedCatalog.slice(0, 8),
         seeAllTo: '/music',
         variant: 'square',
       },
-      // 5. Landscape Thumbnail (16:9) — Personalized TV & Web Grid
+      // 6. Landscape Thumbnail (16:9) — Personalized TV & Web Grid
       {
         title: t('home.recommendedForYou'),
         items: recommendedItems,
-        subtitle: `Personalized for ${activeProfile.name}`,
+        subtitle: `Personalized for ${activeProfile.name} (${preferredLangsLabel})`,
         variant: 'landscape',
       },
       ...(becauseYouWatched
         ? [{ title: becauseYouWatched.title, items: becauseYouWatched.items, variant: 'landscape' as const }]
         : []),
-      // 6. Vertical Poster (2:3) — Popular Web Series
+      // 7. Vertical Poster (2:3) — Popular Web Series
       {
         title: t('home.popularWebSeries'),
         items: series,
         seeAllTo: '/web-series',
         variant: 'poster',
       },
-      // 7. Vertical Poster (2:3) — New Releases
+      // 8. Vertical Poster (2:3) — New Releases
       {
         title: t('home.newReleases'),
-        items: catalog.filter((i) => i.isNewRelease),
+        items: prioritizedCatalog.filter((i) => i.isNewRelease),
         seeAllTo: '/movies?sort=recent',
         variant: 'poster',
       },
-      // 8. Square Card (1:1) — Popular on MATINIXX / Channels & Spotlights
+      // 9. Square Card (1:1) — Popular on MATINIXX / Channels & Spotlights
       {
         title: t('home.popularOnMatinixx'),
-        items: catalog.filter((i) => i.isPopular),
+        items: prioritizedCatalog.filter((i) => i.isPopular),
         seeAllTo: '/live-tv',
         variant: 'square',
       },
-      // 9. Vertical Poster (2:3) — MATINIXX Originals
+      // 10. Vertical Poster (2:3) — MATINIXX Originals
       {
         title: t('home.originals'),
-        items: catalog.filter((i) => i.isOriginal),
+        items: prioritizedCatalog.filter((i) => i.isOriginal),
         seeAllTo: '/originals',
         variant: 'poster',
       },
-      // 10. Vertical Poster (2:3) — Latest Movies
+      // 11. Vertical Poster (2:3) — Latest Movies
       {
         title: t('home.latestMovies'),
-        items: [...movies].sort((a, b) => b.publishDate.localeCompare(a.publishDate)),
+        items: prioritizeCatalogByLanguage(
+          [...movies].sort((a, b) => b.publishDate.localeCompare(a.publishDate)),
+          preferredLangs
+        ),
         seeAllTo: '/movies',
         variant: 'poster',
       },
-      // 11. Vertical Poster (2:3) — Top Rated
+      // 12. Vertical Poster (2:3) — Top Rated
       {
         title: t('home.topRated'),
-        items: [...movies].sort((a, b) => (b.imdbRating ?? b.matinixxRating) - (a.imdbRating ?? a.matinixxRating)),
+        items: prioritizeCatalogByLanguage(
+          [...movies].sort((a, b) => (b.imdbRating ?? b.matinixxRating) - (a.imdbRating ?? a.matinixxRating)),
+          preferredLangs
+        ),
         seeAllTo: '/movies?sort=rating',
         variant: 'poster',
-      },
-      // 12. Landscape Thumbnail (16:9) — Trending in Preferred Language
-      {
-        title: `${t('home.trendingIn')} ${preferredLang}`,
-        items: catalog.filter((i) => i.language === preferredLang || i.audioLanguages.includes(preferredLang)),
-        variant: 'landscape',
       },
       // 13. Vertical Poster (2:3) — Action & Thriller
       {
         title: t('home.actionThriller'),
-        items: catalog.filter((i) => i.genres.includes('Action') || i.genres.includes('Thriller')),
+        items: prioritizedCatalog.filter((i) => i.genres.includes('Action') || i.genres.includes('Thriller')),
         seeAllTo: '/movies?genre=Action',
         variant: 'poster',
       },
       // 14. Vertical Poster (2:3) — Drama & Family
       {
         title: t('home.dramaFamily'),
-        items: catalog.filter((i) => i.genres.includes('Drama') || i.genres.includes('Family')),
+        items: prioritizedCatalog.filter((i) => i.genres.includes('Drama') || i.genres.includes('Family')),
         seeAllTo: '/movies?genre=Drama',
         variant: 'poster',
       },
@@ -255,7 +290,7 @@ export function HomePage() {
       // 16. Vertical Poster (2:3) — Regional Cinema
       {
         title: t('home.regionalCinema'),
-        items: catalog.filter((i) => i.isRegional),
+        items: prioritizedCatalog.filter((i) => i.isRegional),
         seeAllTo: '/movies',
         variant: 'poster',
       },
@@ -266,7 +301,7 @@ export function HomePage() {
         variant: 'landscape',
       },
     ];
-  }, [catalog, topTenItems, recommendedItems, activeProfile.name, becauseYouWatched, preferredLang, watchAgainItems, t]);
+  }, [prioritizedCatalog, topTenItems, recommendedItems, activeProfile.name, becauseYouWatched, preferredLangs, preferredLangsLabel, primaryContentLang, watchAgainItems, t]);
 
   if (catalogLoading) {
     return (
@@ -296,7 +331,7 @@ export function HomePage() {
       />
 
       {/* Live Home Page Banner Ad positioned cleanly directly below the Hero section */}
-      <SponsoredBannerAd language={preferredLang} />
+      <SponsoredBannerAd language={primaryContentLang} />
 
       <div className="pt-2">
         {continueItems.length > 0 && (
@@ -307,7 +342,6 @@ export function HomePage() {
             continueMap={continueMap}
             onRemoveContinue={removeContinueWatching}
             variant="landscape"
-            onPreviewSelect={handleDashboardPreviewSelect}
             onLoadToHero={handleLoadCardToHero}
             activePreviewId={selectedHeroContent?.id ?? null}
           />
@@ -321,7 +355,6 @@ export function HomePage() {
             items={topTenRow.items}
             seeAllTo={topTenRow.seeAllTo}
             variant={topTenRow.variant}
-            onPreviewSelect={handleDashboardPreviewSelect}
             onLoadToHero={handleLoadCardToHero}
             activePreviewId={selectedHeroContent?.id ?? null}
           />
@@ -364,7 +397,6 @@ export function HomePage() {
             items={row.items}
             seeAllTo={row.seeAllTo}
             variant={row.variant}
-            onPreviewSelect={handleDashboardPreviewSelect}
             onLoadToHero={handleLoadCardToHero}
             activePreviewId={selectedHeroContent?.id ?? null}
           />

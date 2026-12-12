@@ -5,6 +5,7 @@ import { useApp } from '../contexts/AppContext';
 import { OttVideoPlayer } from '../player/OttVideoPlayer';
 import { playbackService } from '../services/userDataService';
 import type { PlaybackAuthorization } from '../types/ott';
+import { requestImmediateFullscreen } from '../utilities/fullscreenHelper';
 
 export function LiveTVPage() {
   const { liveChannels, activeProfile, kidsMode } = useApp();
@@ -133,7 +134,10 @@ export function LiveTVPage() {
               </div>
               <button
                 type="button"
-                onClick={() => navigate(`/watch/live/${activeChannel.id}`)}
+                onClick={() => {
+                  void requestImmediateFullscreen(document.documentElement);
+                  navigate(`/watch/live/${activeChannel.id}`);
+                }}
                 className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#D8006C] text-[#ECEEF0] font-bold text-xs whitespace-nowrap shrink-0 hover:bg-[#F20A7E] cursor-pointer"
               >
                 <Maximize2 className="w-4 h-4" />

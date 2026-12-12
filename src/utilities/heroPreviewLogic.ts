@@ -1,6 +1,25 @@
 import type { ContentItem, ContinueWatchingEntry, HeroBannerItem } from '../types/ott';
 
+export const HERO_POSTER_HOLD_MS = 2000;
 export const HERO_FALLBACK_PREVIEW_MAX_SECONDS = 90;
+
+/**
+ * Ensures a Bunny Stream embed URL is configured for clean Hero trailer autoplay
+ * (autoplay=true, muted per mute state, loop=false so `ended` fires and advances to next Hero video).
+ */
+export function buildHeroEmbedAutoplayUrl(embedUrl: string, muted: boolean): string {
+  try {
+    const parsed = new URL(embedUrl);
+    parsed.searchParams.set('autoplay', 'true');
+    parsed.searchParams.set('muted', muted ? 'true' : 'false');
+    parsed.searchParams.set('loop', 'false');
+    parsed.searchParams.set('preload', 'true');
+    parsed.searchParams.set('responsive', 'true');
+    return parsed.toString();
+  } catch {
+    return embedUrl;
+  }
+}
 
 export interface HeroSlideItem {
   banner: HeroBannerItem;

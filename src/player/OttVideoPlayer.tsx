@@ -35,6 +35,11 @@ import {
 import { MATINIXX_LOGO_URL } from '../components/BrandLogo';
 import { platformApiService } from '../services/platformApiService';
 import type { PlaybackAuthorization } from '../types/ott';
+import {
+  exitAppFullscreen,
+  isAppFullscreen,
+  requestImmediateFullscreen,
+} from '../utilities/fullscreenHelper';
 import { clampResumeSeekTarget } from '../utilities/heroPreviewLogic';
 import { formatTimecode } from '../utilities/ottLogic';
 import {
@@ -166,11 +171,13 @@ export function OttVideoPlayer({
   const isFallbackModeRef = useRef(false);
   isFallbackModeRef.current = isFallbackMode;
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [useEmbedFallback, setUseEmbedFallback] = useState(false);
+  const hlsHttpStatusRef = useRef<number | null>(null);
   const [currentTime, setCurrentTime] = useState(initialPositionSeconds);
   const [duration, setDuration] = useState(isLive ? 0 : 2160);
   const [volume, setVolume] = useState(0.9);
   const [isMuted, setIsMuted] = useState(false);
-  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(() => isAppFullscreen());
   const [controlsVisible, setControlsVisible] = useState(true);
   const [infoExpanded, setInfoExpanded] = useState(false);
 
@@ -218,6 +225,8 @@ export function OttVideoPlayer({
     if (videoRef.current && !videoRef.current.paused) {
       videoRef.current.pause();
     }
+    setUseEmbedFallback(false);
+    hlsHttpStatusRef.current = null;
   }, [videoSessionKey, initialPositionSeconds, isLive]);
 
   const handleBrandIntroComplete = useCallback(() => {
@@ -328,7 +337,29 @@ export function OttVideoPlayer({
     const activateCanvasFallback = () => {
       if (destroyed) return;
       if (isBunnyStream) {
-        setErrorMessage('Unable to load the Bunny Stream HLS playlist. Verify the video has finished encoding and CDN token authentication is configured.');
+        const status = hlsHttpStatusRef.current;
+        // When Bunny Stream blocks direct HLS access (HTTP 403 due to Block Direct URL / MediaCage DRM)
+        // and we have a signed Bunny Embed URL, switch seamlessly to the official Bunny Stream player.
+        if (status === 403 && authorization.embedUrl) {
+          setErrorMessage(null);
+          setIsBuffering(false);
+          setUseEmbedFallback(true);
+          hasAppliedInitialSeekRef.current = true;
+          return;
+        }
+        if (status === 403) {
+          setErrorMessage(
+            'Bunny CDN blocked this stream (HTTP 403). Verify BUNNY_STREAM_TOKEN_KEY is set in server/Netlify Environment Variables and your domain is allowed in Bunny Stream → Library 838065 → Security.'
+          );
+        } else if (status === 404) {
+          setErrorMessage(
+            'Video playlist not found on Bunny CDN (HTTP 404). Verify this video has finished encoding in Bunny Stream Library 838065.'
+          );
+        } else {
+          setErrorMessage(
+            'Unable to load the Bunny Stream HLS playlist. Verify the video has finished encoding and Bunny Stream Security (Token Auth / Allowed Domains) is configured.'
+          );
+        }
         setIsBuffering(false);
         return;
       }
@@ -414,8 +445,11 @@ export function OttVideoPlayer({
       });
 
       hls.on(Hls.Events.ERROR, (_evt, data) => {
+        if (data.response && typeof data.response.code === 'number' && data.response.code >= 400) {
+          hlsHttpStatusRef.current = data.response.code;
+        }
         if (!data.fatal) return;
-        if (data.type === Hls.ErrorTypes.NETWORK_ERROR && networkRetries < 1) {
+        if (data.type === Hls.ErrorTypes.NETWORK_ERROR && networkRetries < 1 && hlsHttpStatusRef.current !== 403) {
           networkRetries += 1;
           hls.startLoad();
           return;
@@ -423,6 +457,10 @@ export function OttVideoPlayer({
         if (data.type === Hls.ErrorTypes.MEDIA_ERROR && mediaRetries < 1) {
           mediaRetries += 1;
           hls.recoverMediaError();
+          return;
+        }
+        if (hlsHttpStatusRef.current === 403 && isBunnyStream && authorization.embedUrl) {
+          activateCanvasFallback();
           return;
         }
         loadMp4Fallback();
@@ -451,7 +489,35 @@ export function OttVideoPlayer({
         hlsRef.current = null;
       }
     };
-  }, [authorization.hlsUrl, authorization.mp4Url, authorization.provider, initialPositionSeconds, isLive, retryNonce]);
+  }, [authorization.hlsUrl, authorization.mp4Url, authorization.embedUrl, authorization.provider, initialPositionSeconds, isLive, retryNonce]);
+
+  // Sync playback progress & play/pause state from Bunny Embed Player.js postMessage events
+  useEffect(() => {
+    if (!useEmbedFallback || !authorization.embedUrl) return;
+    const handleEmbedMessage = (event: MessageEvent) => {
+      if (event.origin !== 'https://iframe.mediadelivery.net') return;
+      try {
+        const payload = typeof event.data === 'string' ? JSON.parse(event.data) : event.data;
+        if (!payload || typeof payload !== 'object') return;
+        const evtName = String(payload.event || '');
+        if (evtName === 'play') {
+          setIsPlaying(true);
+          setIsBuffering(false);
+        } else if (evtName === 'pause' || evtName === 'ended') {
+          setIsPlaying(false);
+        } else if (evtName === 'timeupdate' && payload.value && typeof payload.value === 'object') {
+          const secs = Number(payload.value.seconds);
+          const dur = Number(payload.value.duration);
+          if (Number.isFinite(dur) && dur > 0) setDuration(dur);
+          if (Number.isFinite(secs) && secs >= 0) setCurrentTime(secs);
+        }
+      } catch {
+        // Ignore non-JSON messages from iframe
+      }
+    };
+    window.addEventListener('message', handleEmbedMessage);
+    return () => window.removeEventListener('message', handleEmbedMessage);
+  }, [useEmbedFallback, authorization.embedUrl]);
 
   // Animated cinema fallback renderer when external video CDNs are blocked offline
   useEffect(() => {
@@ -1022,19 +1088,27 @@ export function OttVideoPlayer({
     });
   }, []);
 
+  useEffect(() => {
+    const syncFullscreen = () => {
+      setIsFullscreen(isAppFullscreen());
+    };
+    syncFullscreen();
+    document.addEventListener('fullscreenchange', syncFullscreen);
+    document.addEventListener('webkitfullscreenchange', syncFullscreen);
+    return () => {
+      document.removeEventListener('fullscreenchange', syncFullscreen);
+      document.removeEventListener('webkitfullscreenchange', syncFullscreen);
+    };
+  }, []);
+
   const toggleFullscreen = useCallback(async () => {
     const el = containerRef.current;
-    if (!el) return;
-    try {
-      if (!document.fullscreenElement) {
-        await el.requestFullscreen();
-        setIsFullscreen(true);
-      } else {
-        await document.exitFullscreen();
-        setIsFullscreen(false);
-      }
-    } catch {
-      // Fullscreen restricted by iframe sandbox
+    if (isAppFullscreen()) {
+      await exitAppFullscreen();
+      setIsFullscreen(false);
+    } else {
+      const entered = await requestImmediateFullscreen(el || document.documentElement);
+      setIsFullscreen(entered || isAppFullscreen());
     }
   }, []);
 
@@ -1098,6 +1172,30 @@ export function OttVideoPlayer({
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (tag === 'INPUT' && (e.target as HTMLInputElement).type !== 'range') return;
       if (tag === 'TEXTAREA' || tag === 'SELECT') return;
+
+      // Tab / Shift+Tab inside player activates TV focus ring and cycles cleanly across player controls
+      if (e.key === 'Tab') {
+        document.documentElement.classList.add('tv-remote-mode');
+        revealControls();
+        e.preventDefault();
+        e.stopPropagation();
+        window.requestAnimationFrame(() => {
+          const focusables = getPlayerFocusables();
+          if (focusables.length === 0) return;
+          const activeNow = document.activeElement as HTMLElement | null;
+          const idx = activeNow ? focusables.indexOf(activeNow) : -1;
+          const nextIdx =
+            idx === -1
+              ? e.shiftKey
+                ? focusables.length - 1
+                : 0
+              : e.shiftKey
+                ? (idx - 1 + focusables.length) % focusables.length
+                : (idx + 1) % focusables.length;
+          focusables[nextIdx]?.focus();
+        });
+        return;
+      }
 
       const action = normalizeTvRemoteKey(e);
       if (!action && e.key !== ' ' && e.key !== 'f' && e.key !== 'F' && e.key !== 'm' && e.key !== 'M') return;
@@ -1253,8 +1351,8 @@ export function OttVideoPlayer({
         else onBack?.();
       }
     };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
   }, [
     togglePlay,
     isPlaying,
@@ -1439,23 +1537,85 @@ export function OttVideoPlayer({
         </div>
       )}
 
+      {/* Bunny Official Embed Player (auto-activated when MediaCage DRM / Direct URL Block is enabled) */}
+      {useEmbedFallback && authorization.embedUrl && !showBrandIntro && !activeAd && (
+        <div className="absolute inset-0 z-30 bg-black flex flex-col">
+          <div className="flex items-center justify-between px-4 py-2.5 bg-gradient-to-b from-black/95 to-black/75 border-b border-white/10">
+            <button
+              type="button"
+              data-tv-initial="true"
+              data-tv-focusable="true"
+              onClick={onBack}
+              className="px-3.5 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white text-xs font-semibold cursor-pointer"
+            >
+              ← Back
+            </button>
+            <div className="text-center min-w-0 px-3">
+              <p className="text-sm font-bold text-white truncate">{title}</p>
+              {subtitle && <p className="text-[11px] text-zinc-400 truncate">{subtitle}</p>}
+            </div>
+            <div className="flex items-center gap-2">
+              {trackingState === 'active' && (
+                <span className="hidden sm:inline-block px-2.5 py-1 rounded-full bg-emerald-500/15 text-emerald-300 text-[11px] font-semibold">
+                  Watch &amp; Earn Active
+                </span>
+              )}
+            </div>
+          </div>
+          <iframe
+            src={
+              !isLive && initialPositionSeconds >= 1
+                ? `${authorization.embedUrl}${authorization.embedUrl.includes('?') ? '&' : '?'}t=${Math.floor(initialPositionSeconds)}`
+                : authorization.embedUrl
+            }
+            title={title}
+            className="w-full flex-1 border-0 bg-black"
+            loading="eager"
+            allow="accelerometer; gyroscope; autoplay; encrypted-media; picture-in-picture"
+            allowFullScreen
+          />
+        </div>
+      )}
+
       {/* Error State */}
-      {errorMessage && (
+      {errorMessage && !useEmbedFallback && (
         <div className="absolute inset-0 z-30 flex items-center justify-center bg-black/85 p-6">
           <div className="max-w-md text-center bg-[#0D0D0F] border border-white/15 rounded-2xl p-6">
             <AlertCircle className="w-10 h-10 text-rose-400 mx-auto mb-3" />
             <h2 className="font-display text-lg font-bold text-white mb-2">Playback Interrupted</h2>
             <p className="text-sm text-zinc-400 mb-5">{errorMessage}</p>
-            <button
-              type="button"
-              onClick={() => {
-                setErrorMessage(null);
-                setRetryNonce((n) => n + 1);
-              }}
-              className="px-5 py-2.5 rounded-lg bg-[#D8006C] text-[#ECEEF0] font-bold text-sm hover:bg-[#F20A7E] cursor-pointer"
-            >
-              Retry Stream
-            </button>
+            <div className="flex items-center justify-center gap-3 flex-wrap">
+              <button
+                type="button"
+                onClick={() => {
+                  hlsHttpStatusRef.current = null;
+                  setErrorMessage(null);
+                  setRetryNonce((n) => n + 1);
+                }}
+                className="px-5 py-2.5 rounded-lg bg-[#D8006C] text-[#ECEEF0] font-bold text-sm hover:bg-[#F20A7E] cursor-pointer"
+              >
+                Retry Stream
+              </button>
+              {authorization.embedUrl && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setErrorMessage(null);
+                    setUseEmbedFallback(true);
+                  }}
+                  className="px-4 py-2.5 rounded-lg bg-white/10 hover:bg-white/15 text-white font-semibold text-sm cursor-pointer"
+                >
+                  Try Bunny Embed
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={onBack}
+                className="px-4 py-2.5 rounded-lg bg-white/10 hover:bg-white/15 text-zinc-200 font-medium text-sm cursor-pointer"
+              >
+                Go Back
+              </button>
+            </div>
           </div>
         </div>
       )}

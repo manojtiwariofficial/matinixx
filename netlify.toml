@@ -1,0 +1,57 @@
+[build]
+  command = "npm run build"
+  publish = "dist"
+  functions = "netlify/functions"
+
+[build.environment]
+  NODE_VERSION = "20"
+  FIREBASE_PROJECT_ID = "matinixx-214e3"
+  FIREBASE_FIRESTORE_DATABASE_ID = "(default)"
+  BUNNY_STREAM_LIBRARY_ID = "838065"
+  BUNNY_STREAM_CDN_HOSTNAME = "vz-180f460a-49d.b-cdn.net"
+  VITE_BUNNY_STREAM_CDN_HOSTNAME = "vz-180f460a-49d.b-cdn.net"
+  BUNNY_STORAGE_ZONE = "matinixx-storage"
+  BUNNY_STORAGE_REGION = "de"
+  BUNNY_STORAGE_CDN_BASE_URL = "https://matinixx-storage.b-cdn.net"
+  MATINIXX_ALLOW_DEMO_PLAYBACK = "true"
+  # Public non-secret identifiers are intentionally referenced by client/config; keep all private keys scanned.
+  SECRETS_SCAN_OMIT_KEYS = "BUNNY_STREAM_CDN_HOSTNAME,BUNNY_STREAM_LIBRARY_ID,VITE_BUNNY_STREAM_CDN_HOSTNAME,FIREBASE_PROJECT_ID,FIREBASE_FIRESTORE_DATABASE_ID,BUNNY_STORAGE_ZONE,BUNNY_STORAGE_REGION,BUNNY_STORAGE_CDN_BASE_URL,MATINIXX_ALLOW_DEMO_PLAYBACK"
+  # Private secrets (BUNNY_STREAM_API_KEY, BUNNY_STREAM_READ_API_KEY,
+  # BUNNY_STREAM_TOKEN_KEY, BUNNY_STORAGE_API_KEY, FIREBASE_SERVICE_ACCOUNT_JSON)
+  # MUST ONLY be added in Netlify Dashboard -> Site Configuration -> Environment Variables.
+
+[functions]
+  node_bundler = "esbuild"
+  included_files = ["firebase-applet-config.json"]
+
+# Route all MATINIXX API endpoints to the Express serverless function
+[[redirects]]
+  from = "/api/*"
+  to = "/.netlify/functions/api/:splat"
+  status = 200
+  force = true
+
+# Route standalone MATINIXX MANAGER admin console
+[[redirects]]
+  from = "/manager"
+  to = "/manager.html"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/manager/*"
+  to = "/manager.html"
+  status = 200
+  force = true
+
+# Viewer SPA fallback
+[[redirects]]
+  from = "/*"
+  to = "/index.html"
+  status = 200
+
+[[headers]]
+  for = "/*"
+  [headers.values]
+    X-Content-Type-Options = "nosniff"
+    Referrer-Policy = "strict-origin-when-cross-origin"

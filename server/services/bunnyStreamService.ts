@@ -8,6 +8,7 @@ export interface BunnyPlaybackResolution {
   bunnyVideoId?: string;
   hlsUrl: string;
   mp4Url: string;
+  embedUrl?: string;
   thumbnailUrl?: string;
   qualities: Array<{ label: string; height: number; bitrateKbps: number }>;
   audioTracks: Array<{ code: string; label: string }>;
@@ -206,7 +207,7 @@ export const bunnyStreamService = {
 
   /**
    * Resolves an explicit bunnyVideoId or a Bunny GUID encoded inside streamRef
-   * (either `bunny:<guid>` or a standard UUID GUID).
+   * (`bunny:<guid>`, raw UUID GUID, Bunny Pull Zone URL, or Bunny mediadelivery URL).
    */
   extractBunnyVideoId(bunnyVideoId?: string, streamRef?: string): string | null {
     if (bunnyVideoId && bunnyVideoId.trim().length > 0) {
@@ -219,6 +220,15 @@ export const bunnyStreamService = {
       }
       if (UUID_VIDEO_ID_RE.test(trimmed)) {
         return this.assertValidVideoId(trimmed);
+      }
+      if (
+        /^https:\/\/[^/]*b-cdn\.net\//i.test(trimmed) ||
+        /^https:\/\/iframe\.mediadelivery\.net\//i.test(trimmed)
+      ) {
+        const match = trimmed.match(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i);
+        if (match) {
+          return this.assertValidVideoId(match[0]);
+        }
       }
     }
     return null;
@@ -354,6 +364,31 @@ export const bunnyStreamService = {
 
     const encodedTokenPath = encodeURIComponent(tokenPath);
     return `https://${cdnHostname}/bcdn_token=${token}&expires=${expires}&token_path=${encodedTokenPath}/${cleanId}/playlist.m3u8`;
+  },
+
+  /**
+   * Builds a Bunny Stream Embed Player URL, signed with official Bunny Embed View Token Auth
+   * (SHA256 hex of tokenKey + videoId + expires) whenever BUNNY_STREAM_TOKEN_KEY is set.
+   */
+  signBunnyEmbedUrl(
+    bunnyVideoId: string,
+    expiresInSeconds = 1800,
+    options?: { nowSeconds?: number }
+  ): string | undefined {
+    const cleanId = this.assertValidVideoId(bunnyVideoId);
+    const { libraryId, tokenKey } = getBunnyStreamConfig();
+    if (!libraryId) return undefined;
+    const base = `https://iframe.mediadelivery.net/embed/${encodeURIComponent(libraryId)}/${cleanId}`;
+    if (!tokenKey) {
+      return `${base}?autoplay=true&preload=true&responsive=true`;
+    }
+    const nowSec = options?.nowSeconds ?? Math.floor(Date.now() / 1000);
+    const expires = nowSec + Math.max(60, Math.floor(expiresInSeconds));
+    const token = crypto
+      .createHash('sha256')
+      .update(`${tokenKey}${cleanId}${expires}`)
+      .digest('hex');
+    return `${base}?token=${token}&expires=${expires}&autoplay=true&preload=true&responsive=true`;
   },
 
   mapRawBunnyVideo(raw: RawBunnyVideo, libraryId: string): BunnyLibraryVideoSummary {
@@ -578,12 +613,20 @@ export const bunnyStreamService = {
     const resolvedBunnyId = this.extractBunnyVideoId(params.bunnyVideoId, params.streamRef);
 
     if (resolvedBunnyId) {
-      this.assertConfigured();
+      const { cdnHostname } = getBunnyStreamConfig();
+      if (!cdnHostname) {
+        throw new AppHttpError(
+          503,
+          'SERVICE_UNCONFIGURED',
+          'Bunny Stream CDN hostname is not configured on the server. Set BUNNY_STREAM_CDN_HOSTNAME in server environment variables.'
+        );
+      }
       return {
         provider: 'bunny_stream',
         bunnyVideoId: resolvedBunnyId,
         hlsUrl: this.signBunnyHlsUrl(resolvedBunnyId, 1800, { userIp: params.userIp }),
         mp4Url: this.signBunnyFileUrl(resolvedBunnyId, 'play_720p.mp4', 1800, { userIp: params.userIp }),
+        embedUrl: this.signBunnyEmbedUrl(resolvedBunnyId, 1800),
         thumbnailUrl: this.signBunnyFileUrl(resolvedBunnyId, 'thumbnail.jpg', 1800, { userIp: params.userIp }),
         qualities: [
           { label: 'Auto', height: 0, bitrateKbps: 0 },
@@ -600,11 +643,36 @@ export const bunnyStreamService = {
       };
     }
 
+    // Support direct validated HTTPS HLS/MP4 URLs (e.g. Live TV feeds or Bunny Storage media assets)
+    if (params.streamRef && params.streamRef.trim().startsWith('https://')) {
+      try {
+        const parsed = new URL(params.streamRef.trim());
+        if (parsed.protocol === 'https:' && /\.(m3u8|mp4)(\?|$)/i.test(parsed.pathname)) {
+          const cleanUrl = parsed.toString();
+          const isHls = /\.m3u8(\?|$)/i.test(parsed.pathname);
+          return {
+            provider: 'bunny_stream',
+            hlsUrl: isHls ? cleanUrl : '',
+            mp4Url: isHls ? '' : cleanUrl,
+            qualities: [
+              { label: 'Auto', height: 0, bitrateKbps: 0 },
+              { label: '1080p Full HD', height: 1080, bitrateKbps: 5500 },
+              { label: '720p HD', height: 720, bitrateKbps: 2800 },
+            ],
+            audioTracks: [{ code: 'orig', label: 'Original Audio' }],
+            subtitles: [],
+          };
+        }
+      } catch {
+        // Invalid URL -> fall through to standard check
+      }
+    }
+
     if (!isDemoPlaybackAllowed()) {
       throw new AppHttpError(
         503,
         'SERVICE_UNCONFIGURED',
-        'Production playback requires a Bunny Stream video ID and configured Bunny Stream credentials. Demo stream fallbacks are disabled in production.'
+        'Production playback requires a Bunny Stream video ID and configured Bunny Stream credentials. Demo stream fallbacks are disabled in production unless MATINIXX_ALLOW_DEMO_PLAYBACK=true.'
       );
     }
 

@@ -34,11 +34,24 @@ function toIsoString(val: unknown): string {
   return new Date().toISOString();
 }
 
+function sanitizeMediaUrl(val: unknown): string {
+  if (typeof val !== 'string') return '';
+  const trimmed = val.trim();
+  if (!trimmed) return '';
+  // Reject ephemeral cross-origin blob: URLs or unsafe schemes saved into Firestore
+  if (/^(blob:|javascript:|file:)/i.test(trimmed)) return '';
+  if (/^(https?:\/\/|\/|data:image\/)/i.test(trimmed)) return trimmed;
+  return '';
+}
+
 function normalizeContentItem(id: string, raw: Record<string, unknown>): ContentItem {
   const genres = Array.isArray(raw.genres) && raw.genres.length > 0 ? raw.genres.map(String) : ['Drama'];
   const language = typeof raw.language === 'string' && raw.language ? raw.language : 'Hindi';
   const rawCrew = (raw.crew && typeof raw.crew === 'object' ? raw.crew : {}) as Record<string, unknown>;
   const rawCast = Array.isArray(raw.cast) ? raw.cast : [];
+  const safePoster = sanitizeMediaUrl(raw.posterUrl);
+  const safeThumbnail = sanitizeMediaUrl(raw.thumbnailUrl) || safePoster;
+  const safeBanner = sanitizeMediaUrl(raw.bannerUrl) || safePoster;
   return {
     id,
     title: String(raw.title || 'Untitled'),
@@ -47,9 +60,9 @@ function normalizeContentItem(id: string, raw: Record<string, unknown>): Content
     description: String(raw.description || ''),
     contentType: (raw.contentType as ContentItem['contentType']) || 'movie',
     status: (raw.status as ContentItem['status']) || 'published',
-    posterUrl: String(raw.posterUrl || ''),
-    thumbnailUrl: String(raw.thumbnailUrl || raw.posterUrl || ''),
-    bannerUrl: String(raw.bannerUrl || raw.posterUrl || ''),
+    posterUrl: safePoster,
+    thumbnailUrl: safeThumbnail,
+    bannerUrl: safeBanner,
     artPalette:
       Array.isArray(raw.artPalette) && raw.artPalette.length === 3
         ? [String(raw.artPalette[0]), String(raw.artPalette[1]), String(raw.artPalette[2])]
@@ -115,7 +128,7 @@ function normalizeEpisodeItem(id: string, raw: Record<string, unknown>): Episode
     title: String(raw.title || 'Untitled Episode'),
     synopsis: String(raw.synopsis || raw.description || ''),
     runtimeMinutes: typeof raw.runtimeMinutes === 'number' ? raw.runtimeMinutes : 42,
-    thumbnailUrl: String(raw.thumbnailUrl || ''),
+    thumbnailUrl: sanitizeMediaUrl(raw.thumbnailUrl),
     artPalette:
       Array.isArray(raw.artPalette) && raw.artPalette.length === 3
         ? [String(raw.artPalette[0]), String(raw.artPalette[1]), String(raw.artPalette[2])]

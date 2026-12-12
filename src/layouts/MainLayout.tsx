@@ -23,10 +23,13 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { signOutViewer } from '../authentication/authService';
 import { BrandLogo } from '../components/BrandLogo';
+import { PWAInstallButton } from '../components/PWAInstallButton';
 import { useApp } from '../contexts/AppContext';
 import { useLanguage } from '../contexts/LanguageContext';
 import { isManagerRole } from '../manager/managerNavigation';
 import type { TranslationKey } from '../utilities/i18n';
+
+import { formatSelectedLanguagesLabel, deriveUserDisplayLabel, computeProfileInitials } from '../utilities/languagePreference';
 
 const PRIMARY_NAV: ReadonlyArray<{ labelKey: TranslationKey; to: string }> = [
   { labelKey: 'nav.home', to: '/' },
@@ -42,8 +45,11 @@ const PRIMARY_NAV: ReadonlyArray<{ labelKey: TranslationKey; to: string }> = [
 export function MainLayout({ children }: { children: React.ReactNode }) {
   const {
     user,
+    isGuestSession,
+    exitGuestMode,
     studioRole,
     activeProfile,
+    contentLanguages,
     kidsMode,
     toggleKidsMode,
     unreadNotificationCount,
@@ -122,7 +128,12 @@ export function MainLayout({ children }: { children: React.ReactNode }) {
   const handleSignOut = async () => {
     await signOutViewer();
     pushToast('Signed out of MATINIXX', 'info');
-    navigate('/');
+    navigate('/login', { replace: true });
+  };
+
+  const handleExitGuest = () => {
+    exitGuestMode();
+    navigate('/login', { replace: true });
   };
 
   return (
@@ -173,8 +184,11 @@ export function MainLayout({ children }: { children: React.ReactNode }) {
             ))}
           </nav>
 
-          {/* Zone 3: Language Switcher, Search, Wallet, Notifications, Profile Avatar */}
+          {/* Zone 3: TV App Install, Language Switcher, Search, Wallet, Notifications, Profile Avatar */}
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            <div className="hidden md:flex items-center">
+              <PWAInstallButton compact />
+            </div>
             <button
               type="button"
               data-tv-focusable="true"
@@ -220,40 +234,82 @@ export function MainLayout({ children }: { children: React.ReactNode }) {
             </Link>
 
             {/* Profile & Portal Menu */}
-            <div className="relative" ref={menuRef}>
-              <button
-                ref={profileBtnRef}
-                type="button"
-                data-tv-focusable="true"
-                onClick={() => setProfileMenuOpen((v) => !v)}
-                aria-label="Open profile menu"
-                aria-expanded={profileMenuOpen}
-                className="flex items-center gap-2 p-1 rounded-lg hover:bg-white/10 transition-colors cursor-pointer"
-              >
-                <div
-                  className="w-8 h-8 rounded-lg flex items-center justify-center text-xs font-extrabold text-[#ECEEF0] shrink-0 border border-[#B8BEC6]/20"
-                  style={{ backgroundColor: activeProfile.avatarColor }}
-                >
-                  {activeProfile.avatarInitials}
-                </div>
-              </button>
+            {(() => {
+              const loggedInLabel = user ? deriveUserDisplayLabel(user) : activeProfile.name;
+              const isGenericProfileName = ['viewer', 'guest', 'guest viewer'].includes(
+                (activeProfile.name || '').trim().toLowerCase()
+              );
+              const displayedProfileName = activeProfile.isKids
+                ? activeProfile.name
+                : isGenericProfileName
+                  ? loggedInLabel
+                  : activeProfile.name;
+              const displayedInitials =
+                activeProfile.isKids || !isGenericProfileName
+                  ? activeProfile.avatarInitials
+                  : computeProfileInitials(loggedInLabel);
+              const showUserPhoto = Boolean(user?.photoURL && !activeProfile.isKids);
 
-              {profileMenuOpen && (
-                <div
-                  ref={profileMenuRef}
-                  data-tv-scope="true"
-                  role="menu"
-                  aria-label="Profile and account menu"
-                  className="absolute right-0 mt-2 w-64 rounded-xl bg-[#0D0D0F] border border-[#B8BEC6]/15 shadow-2xl py-2 z-50"
-                >
-                  <div className="px-4 py-2.5 border-b border-[#B8BEC6]/10">
-                    <p className="text-sm font-semibold text-[#ECEEF0] truncate">{activeProfile.name}</p>
-                    <p className="text-xs text-[#B8BEC6]/75 truncate">
-                      {user ? user.email || user.phoneNumber : 'Guest Viewer (Free OTT)'}
-                    </p>
-                  </div>
+              return (
+                <div className="relative" ref={menuRef}>
+                  <button
+                    ref={profileBtnRef}
+                    type="button"
+                    data-tv-focusable="true"
+                    data-testid="header-profile-button"
+                    onClick={() => setProfileMenuOpen((v) => !v)}
+                    aria-label={`Open profile menu for ${displayedProfileName}`}
+                    aria-expanded={profileMenuOpen}
+                    className="flex items-center gap-2 pl-1 pr-2 py-1 rounded-lg bg-white/[0.04] border border-[#B8BEC6]/15 hover:border-[#D8006C]/70 hover:bg-white/10 transition-colors cursor-pointer"
+                  >
+                    {showUserPhoto ? (
+                      <img
+                        src={user?.photoURL || ''}
+                        alt={displayedProfileName}
+                        referrerPolicy="no-referrer"
+                        className="w-7 h-7 rounded-md object-cover shrink-0 border border-[#B8BEC6]/20"
+                      />
+                    ) : (
+                      <div
+                        className="w-7 h-7 rounded-md flex items-center justify-center text-xs font-extrabold text-[#ECEEF0] shrink-0 border border-[#B8BEC6]/20"
+                        style={{ backgroundColor: activeProfile.avatarColor }}
+                      >
+                        {displayedInitials}
+                      </div>
+                    )}
+                    <span className="hidden sm:inline text-xs font-semibold text-[#ECEEF0] max-w-[116px] truncate">
+                      {displayedProfileName}
+                    </span>
+                  </button>
 
-                  <div className="py-1">
+                  {profileMenuOpen && (
+                    <div
+                      ref={profileMenuRef}
+                      data-tv-scope="true"
+                      role="menu"
+                      aria-label="Profile and account menu"
+                      className="absolute right-0 mt-2 w-68 rounded-xl bg-[#0D0D0F] border border-[#B8BEC6]/15 shadow-2xl py-2 z-50"
+                    >
+                      <div className="px-4 py-2.5 border-b border-[#B8BEC6]/10">
+                        <p className="text-sm font-semibold text-[#ECEEF0] truncate">{displayedProfileName}</p>
+                        <p className="text-xs text-[#B8BEC6]/75 truncate">
+                          {user ? user.email || user.phoneNumber : 'Guest Viewer (Free OTT)'}
+                        </p>
+                      </div>
+
+                      <div className="py-1">
+                        <Link
+                          to="/select-language"
+                          className="flex items-center justify-between gap-2 px-4 py-2 text-sm text-[#ECEEF0] hover:bg-white/10"
+                        >
+                          <span className="inline-flex items-center gap-2.5 min-w-0">
+                            <Globe className="w-4 h-4 text-[#FF3B9A] shrink-0" />
+                            <span className="truncate">Video Languages</span>
+                          </span>
+                          <span className="text-[11px] text-[#B8BEC6] truncate max-w-[96px]">
+                            {formatSelectedLanguagesLabel(contentLanguages, 2)}
+                          </span>
+                        </Link>
                     <Link
                       to="/watch-and-earn"
                       className="flex items-center gap-2.5 px-4 py-2 text-sm text-[#ECEEF0] hover:bg-white/10"
@@ -351,6 +407,7 @@ export function MainLayout({ children }: { children: React.ReactNode }) {
                     {user ? (
                       <button
                         type="button"
+                        data-tv-focusable="true"
                         onClick={handleSignOut}
                         className="w-full flex items-center gap-2.5 px-4 py-2 text-sm text-rose-400 hover:bg-white/10 cursor-pointer"
                       >
@@ -358,18 +415,35 @@ export function MainLayout({ children }: { children: React.ReactNode }) {
                         Sign Out
                       </button>
                     ) : (
-                      <Link
-                        to="/login"
-                        className="flex items-center gap-2.5 px-4 py-2 text-sm font-semibold text-[#FF3B9A] hover:bg-white/10"
-                      >
-                        <UserIcon className="w-4 h-4" />
-                        Sign In / Create Account
-                      </Link>
+                      <>
+                        <Link
+                          to="/login?upgrade=1"
+                          data-tv-focusable="true"
+                          className="flex items-center gap-2.5 px-4 py-2 text-sm font-semibold text-[#FF3B9A] hover:bg-white/10"
+                        >
+                          <UserIcon className="w-4 h-4" />
+                          Sign In / Create Account
+                        </Link>
+                        {isGuestSession && (
+                          <button
+                            type="button"
+                            data-tv-focusable="true"
+                            data-testid="exit-guest-mode-btn"
+                            onClick={handleExitGuest}
+                            className="w-full flex items-center gap-2.5 px-4 py-2 text-sm text-rose-400 hover:bg-white/10 cursor-pointer"
+                          >
+                            <LogOut className="w-4 h-4" />
+                            Exit Guest Mode
+                          </button>
+                        )}
+                      </>
                     )}
                   </div>
+                    </div>
+                  )}
                 </div>
-              )}
-            </div>
+              );
+            })()}
           </div>
         </div>
 
@@ -431,6 +505,9 @@ export function MainLayout({ children }: { children: React.ReactNode }) {
               <Link to="/live-tv" data-tv-focusable="true" className="block px-3 py-2 rounded-lg text-sm text-[#B8BEC6] hover:bg-white/5">
                 Live TV
               </Link>
+              <div className="px-3 pt-2">
+                <PWAInstallButton />
+              </div>
             </div>
           </div>
         )}

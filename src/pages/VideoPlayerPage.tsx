@@ -7,7 +7,9 @@ import { OttVideoPlayer } from '../player/OttVideoPlayer';
 import { episodeService } from '../services/catalogService';
 import { playbackService } from '../services/userDataService';
 import type { PlaybackAuthorization } from '../types/ott';
+import { exitAppFullscreen } from '../utilities/fullscreenHelper';
 import { resolveInitialResumePosition } from '../utilities/heroPreviewLogic';
+import { PlaybackAuthorizationError, type PlaybackErrorCode } from '../utilities/playbackFallback';
 
 export function VideoPlayerPage() {
   const { type, id } = useParams<{ type: string; id: string }>();
@@ -27,6 +29,8 @@ export function VideoPlayerPage() {
 
   const [authData, setAuthData] = useState<PlaybackAuthorization | null>(null);
   const [authError, setAuthError] = useState<string | null>(null);
+  const [authErrorCode, setAuthErrorCode] = useState<PlaybackErrorCode | null>(null);
+  const [retryTick, setRetryTick] = useState(0);
   const [loading, setLoading] = useState(true);
 
   const continueWatchingRef = useRef(continueWatching);
@@ -142,6 +146,7 @@ export function VideoPlayerPage() {
     let active = true;
     setLoading(true);
     setAuthError(null);
+    setAuthErrorCode(null);
     playbackService
       .authorizePlayback({
         contentId: authContentId,
@@ -161,7 +166,13 @@ export function VideoPlayerPage() {
       })
       .catch((err) => {
         if (!active) return;
-        setAuthError(err instanceof Error ? err.message : 'Unable to authorize playback.');
+        if (err instanceof PlaybackAuthorizationError) {
+          setAuthErrorCode(err.code);
+          setAuthError(err.message);
+        } else {
+          setAuthErrorCode('UNKNOWN');
+          setAuthError(err instanceof Error ? err.message : 'Unable to authorize playback.');
+        }
         setLoading(false);
       });
     return () => {
@@ -178,6 +189,7 @@ export function VideoPlayerPage() {
     activeProfile.id,
     activeProfile.maxCertification,
     kidsMode,
+    retryTick,
   ]);
 
   // Freeze initial resume position per videoId so saving progress never reloads the active stream
@@ -213,6 +225,17 @@ export function VideoPlayerPage() {
     [resolved, recordPlaybackProgress]
   );
 
+  const handleExitPlayer = useCallback(() => {
+    void exitAppFullscreen();
+    navigate(-1);
+  }, [navigate]);
+
+  useEffect(() => {
+    return () => {
+      void exitAppFullscreen();
+    };
+  }, []);
+
   if (loading) {
     return (
       <div className="fixed inset-0 bg-[#000000] flex flex-col items-center justify-center text-white gap-4">
@@ -224,6 +247,12 @@ export function VideoPlayerPage() {
   }
 
   if (!resolved || authError || !authData) {
+    const isParentalRestriction = authErrorCode === 'PARENTAL_RESTRICTED';
+    const heading = isParentalRestriction
+      ? 'Playback Restricted'
+      : authErrorCode === 'SERVICE_UNCONFIGURED'
+        ? 'Stream Configuration Needed'
+        : 'Playback Unavailable';
     return (
       <div className="fixed inset-0 bg-[#000000] flex flex-col items-center justify-center p-6">
         <div className="mb-6">
@@ -233,15 +262,28 @@ export function VideoPlayerPage() {
           <div className="w-12 h-12 rounded-full bg-rose-500/15 text-rose-400 flex items-center justify-center mx-auto mb-4">
             <ShieldAlert className="w-6 h-6" />
           </div>
-          <h1 className="font-display text-xl font-bold text-white mb-2">Playback Restricted</h1>
+          <h1 className="font-display text-xl font-bold text-white mb-2">{heading}</h1>
           <p className="text-sm text-zinc-400 mb-6">
             {authError || 'The requested title could not be found or is unavailable.'}
           </p>
-          <div className="flex items-center justify-center gap-3">
+          <div className="flex items-center justify-center gap-3 flex-wrap">
+            {!isParentalRestriction && resolved && (
+              <button
+                type="button"
+                onClick={() => setRetryTick((v) => v + 1)}
+                className="px-5 py-2.5 rounded-lg bg-[#D8006C] hover:bg-[#F20A7E] text-[#ECEEF0] font-bold text-sm cursor-pointer"
+              >
+                Retry Playback
+              </button>
+            )}
             <button
               type="button"
               onClick={() => navigate(-1)}
-              className="px-5 py-2.5 rounded-lg bg-[#D8006C] text-[#ECEEF0] font-bold text-sm cursor-pointer"
+              className={`px-5 py-2.5 rounded-lg text-sm font-bold cursor-pointer ${
+                isParentalRestriction || !resolved
+                  ? 'bg-[#D8006C] text-[#ECEEF0]'
+                  : 'bg-white/10 text-white hover:bg-white/15'
+              }`}
             >
               Go Back
             </button>
@@ -280,7 +322,7 @@ export function VideoPlayerPage() {
         };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black">
+    <div className="fixed inset-0 z-50 bg-black" data-player-fullscreen-shell="true">
       <OttVideoPlayer
         title={resolved.title}
         subtitle={resolved.subtitle}
@@ -296,7 +338,7 @@ export function VideoPlayerPage() {
         hasNextEpisode={Boolean(nextEp)}
         nextEpisodeLabel={nextEp ? `S${nextEp.seasonNumber} E${nextEp.episodeNumber} · ${nextEp.title}` : undefined}
         autoplayNextEpisode={activeProfile.autoplayNext && preferences.autoplayNextEpisode}
-        onBack={() => navigate(-1)}
+        onBack={handleExitPlayer}
         onPreviousEpisode={prevEp ? () => navigate(`/watch/episode/${prevEp.id}`) : undefined}
         onNextEpisode={nextEp ? () => navigate(`/watch/episode/${nextEp.id}`) : undefined}
         onProgress={handleProgress}

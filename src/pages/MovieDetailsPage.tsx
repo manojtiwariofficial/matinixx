@@ -14,6 +14,7 @@ import { CinemaArtwork } from '../components/CinemaArtwork';
 import { ContentCarousel } from '../components/ContentCarousel';
 import { ShareModal } from '../components/ShareModal';
 import { useApp } from '../contexts/AppContext';
+import { requestImmediateFullscreen } from '../utilities/fullscreenHelper';
 import { formatRuntime, getSimilarContent } from '../utilities/ottLogic';
 
 export function MovieDetailsPage() {
@@ -58,9 +59,14 @@ export function MovieDetailsPage() {
   const activeVersion =
     movie.versions?.find((v) => v.id === selectedVersionId) || movie.versions?.[0];
 
+  const openFullscreenWatch = (path: string) => {
+    void requestImmediateFullscreen(document.documentElement);
+    navigate(path);
+  };
+
   const handlePlay = () => {
     const qs = activeVersion ? `?version=${encodeURIComponent(activeVersion.id)}` : '';
-    navigate(`/watch/movie/${movie.id}${qs}`);
+    openFullscreenWatch(`/watch/movie/${movie.id}${qs}`);
   };
 
   return (
@@ -180,6 +186,8 @@ export function MovieDetailsPage() {
               <div className="flex flex-wrap items-start gap-3 sm:gap-4">
                 <button
                   type="button"
+                  data-tv-initial="true"
+                  data-tv-focusable="true"
                   onClick={handlePlay}
                   className="inline-flex items-center justify-center gap-2.5 px-7 h-14 rounded-xl bg-[#D8006C] text-[#ECEEF0] font-bold text-sm hover:bg-[#F20A7E] transition-colors cursor-pointer"
                 >
@@ -189,7 +197,7 @@ export function MovieDetailsPage() {
 
                 <button
                   type="button"
-                  onClick={() => navigate(`/watch/trailer/${movie.id}`)}
+                  onClick={() => openFullscreenWatch(`/watch/trailer/${movie.id}`)}
                   className="flex flex-col items-center gap-1.5 group cursor-pointer"
                 >
                   <span className="w-20 h-14 rounded-xl bg-white text-[#000000] group-hover:bg-zinc-200 flex items-center justify-center transition-colors">
@@ -325,7 +333,7 @@ export function MovieDetailsPage() {
               <button
                 key={promo.id}
                 type="button"
-                onClick={() => navigate(`/watch/trailer/${movie.id}?promo=${encodeURIComponent(promo.id)}`)}
+                onClick={() => openFullscreenWatch(`/watch/trailer/${movie.id}?promo=${encodeURIComponent(promo.id)}`)}
                 className="group text-left rounded-xl overflow-hidden bg-[#141417] border border-white/10 hover:border-[#D8006C]/75 transition-colors cursor-pointer"
               >
                 <div className="relative aspect-video overflow-hidden">
